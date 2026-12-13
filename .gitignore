@@ -18,6 +18,8 @@ sapa-desa/assets/js/config.js
 
 # Vercel & dependencies
 .vercel/
+dist/
+sapa-desa/dist/
 node_modules/
 npm-debug.log*
 yarn-debug.log*

@@ -1,11 +1,14 @@
 /**
  * Build script untuk Vercel (dan inisialisasi lokal aman).
- * Meng-generate assets/js/config.js dari Environment Variables tanpa menyimpannya ke Git.
+ * Meng-generate assets/js/config.js dari Environment Variables tanpa menyimpannya ke Git,
+ * lalu menyalin hanya berkas publik (index.html & assets/) ke folder dist/.
  */
 const fs = require("fs");
 const path = require("path");
 
-const outFile = path.join(__dirname, "..", "assets", "js", "config.js");
+const rootDir = path.join(__dirname, "..");
+const outFile = path.join(rootDir, "assets", "js", "config.js");
+const distDir = path.join(rootDir, "dist");
 
 const supabaseUrl = (process.env.SUPABASE_URL || "").trim();
 const supabaseAnonKey = (process.env.SUPABASE_ANON_KEY || "").trim();
@@ -28,4 +31,23 @@ const content = `// Auto-generated build config (ignored by Git)\nwindow.SAPA_DE
 
 fs.mkdirSync(path.dirname(outFile), { recursive: true });
 fs.writeFileSync(outFile, content, "utf8");
-console.log("[vercel-build] Generated assets/js/config.js cleanly.");
+
+function copyRecursiveSync(src, dest) {
+  const stat = fs.statSync(src);
+  if (stat.isDirectory()) {
+    fs.mkdirSync(dest, { recursive: true });
+    for (const entry of fs.readdirSync(src)) {
+      copyRecursiveSync(path.join(src, entry), path.join(dest, entry));
+    }
+  } else {
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    fs.copyFileSync(src, dest);
+  }
+}
+
+fs.rmSync(distDir, { recursive: true, force: true });
+fs.mkdirSync(distDir, { recursive: true });
+copyRecursiveSync(path.join(rootDir, "index.html"), path.join(distDir, "index.html"));
+copyRecursiveSync(path.join(rootDir, "assets"), path.join(distDir, "assets"));
+
+console.log("[vercel-build] Generated assets/js/config.js and dist/ cleanly.");

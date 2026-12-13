@@ -1,8 +1,7 @@
-# Jangan ikutkan file non-publik atau sensitif ke CDN Vercel
+# Jangan ikutkan file non-publik atau sensitif ke environment build Vercel
 .env
 .env.*
 database/
-scripts/
 README.md
 .git
 .gitignore

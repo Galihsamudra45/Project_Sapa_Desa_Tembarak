@@ -17,6 +17,7 @@ assets/js/config.local.js
 
 # Vercel & dependencies
 .vercel/
+dist/
 node_modules/
 npm-debug.log*
 yarn-debug.log*
