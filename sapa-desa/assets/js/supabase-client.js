@@ -10,18 +10,40 @@ const SupabaseManager = {
   client: null,
   isOnline: false,
 
+  normalizeUrl(raw = "") {
+    const cleaned = String(raw || "").trim().replace(/^['"]+|['"]+$/g, "");
+    if (!cleaned) return "";
+    try {
+      const u = new URL(cleaned);
+      const dashMatch = u.hostname === "supabase.com" && u.pathname.match(/\/dashboard\/project\/([a-z0-9]+)/i);
+      if (dashMatch) return `https://${dashMatch[1]}.supabase.co`;
+      return u.origin;
+    } catch (e) {
+      return cleaned.replace(/\/+$/, "");
+    }
+  },
+
+  cleanKey(raw = "") {
+    return String(raw || "").trim().replace(/^['"]+|['"]+$/g, "");
+  },
+
   getConfig() {
     if (window.SAPA_DESA_CONFIG && window.SAPA_DESA_CONFIG.SUPABASE_URL && window.SAPA_DESA_CONFIG.SUPABASE_ANON_KEY) {
       return {
-        url: window.SAPA_DESA_CONFIG.SUPABASE_URL.trim(),
-        anonKey: window.SAPA_DESA_CONFIG.SUPABASE_ANON_KEY.trim(),
+        url: this.normalizeUrl(window.SAPA_DESA_CONFIG.SUPABASE_URL),
+        anonKey: this.cleanKey(window.SAPA_DESA_CONFIG.SUPABASE_ANON_KEY),
         mode: "supabase"
       };
     }
     try {
       const stored = localStorage.getItem(this.CLIENT_KEY_STORAGE);
       if (stored) {
-        return JSON.parse(stored);
+        const parsed = JSON.parse(stored);
+        return {
+          ...parsed,
+          url: this.normalizeUrl(parsed.url),
+          anonKey: this.cleanKey(parsed.anonKey)
+        };
       }
     } catch (e) {
       console.warn("Gagal membaca konfigurasi Supabase:", e);
@@ -34,10 +56,12 @@ const SupabaseManager = {
   },
 
   saveConfig(url, anonKey) {
+    const cleanUrl = this.normalizeUrl(url);
+    const cleanAnon = this.cleanKey(anonKey);
     const config = {
-      url: (url || "").trim(),
-      anonKey: (anonKey || "").trim(),
-      mode: (url && anonKey) ? "supabase" : "demo"
+      url: cleanUrl,
+      anonKey: cleanAnon,
+      mode: (cleanUrl && cleanAnon) ? "supabase" : "demo"
     };
     localStorage.setItem(this.CLIENT_KEY_STORAGE, JSON.stringify(config));
     this.init();

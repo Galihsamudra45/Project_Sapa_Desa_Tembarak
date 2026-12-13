@@ -10,8 +10,21 @@ const rootDir = path.join(__dirname, "..");
 const outFile = path.join(rootDir, "assets", "js", "config.js");
 const distDir = path.join(rootDir, "dist");
 
-const supabaseUrl = (process.env.SUPABASE_URL || "").trim();
-const supabaseAnonKey = (process.env.SUPABASE_ANON_KEY || "").trim();
+function normalizeSupabaseUrl(raw = "") {
+  const cleaned = String(raw || "").trim().replace(/^['"]+|['"]+$/g, "");
+  if (!cleaned) return "";
+  try {
+    const u = new URL(cleaned);
+    const dashMatch = u.hostname === "supabase.com" && u.pathname.match(/\/dashboard\/project\/([a-z0-9]+)/i);
+    if (dashMatch) return `https://${dashMatch[1]}.supabase.co`;
+    return u.origin;
+  } catch (e) {
+    return cleaned.replace(/\/+$/, "");
+  }
+}
+
+const supabaseUrl = normalizeSupabaseUrl(process.env.SUPABASE_URL || "");
+const supabaseAnonKey = (process.env.SUPABASE_ANON_KEY || "").trim().replace(/^['"]+|['"]+$/g, "");
 
 const localCredentials = {};
 if (process.env.SAPA_ADMIN_EMAIL && process.env.SAPA_ADMIN_PASSWORD) {
