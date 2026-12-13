@@ -733,14 +733,14 @@ const PdfQrHelper = {
         isNonFisik: true,
         jabatan: overrides.ttdJabatan || st?.penandatangan_jabatan || `Kepala ${namaDesa}`,
         nama: overrides.ttdNama || st?.penandatangan_nama || profil?.nama_kades || "Johan Harmoko",
-        nip: overrides.ttdNip !== undefined ? overrides.ttdNip : (st?.penandatangan_nip || "")
+        nip: ""
       };
     }
     return {
       isNonFisik: false,
       jabatan: overrides.ttdJabatan || st?.penandatangan_jabatan || `Kepala ${namaDesa}`,
       nama: overrides.ttdNama || st?.penandatangan_nama || profil?.nama_kades || "Johan Harmoko",
-      nip: overrides.ttdNip !== undefined ? overrides.ttdNip : (st?.penandatangan_nip || "")
+      nip: ""
     };
   },
 
@@ -878,7 +878,6 @@ const PdfQrHelper = {
             `)}
 
             <p style="font-weight:700;text-decoration:underline;text-underline-offset:3px;margin:0;">${this.escapeHtml(sig.nama)}</p>
-            ${sig.nip ? `<p style="font-size:10pt;margin:2px 0 0 0;">NIP. ${this.escapeHtml(sig.nip)}</p>` : ""}
           </div>
         </div>
 
@@ -1355,11 +1354,6 @@ const PdfQrHelper = {
       const nw = doc.getTextWidth(sig.nama);
       doc.setLineWidth(0.35);
       doc.line(xSignCenter - nw / 2, nameY + 1, xSignCenter + nw / 2, nameY + 1);
-      if (sig.nip) {
-        doc.setFont(pdfFont, "normal");
-        doc.setFontSize(9.5);
-        doc.text(`NIP. ${sig.nip}`, xSignCenter, nameY + 5.2, { align: "center" });
-      }
     } else {
       // Fisik: Tanpa TTD & Tanpa Barcode — ruang kosong bersih untuk TTD basah & stempel di kantor
       const nameY = afterJabY + 25;
@@ -1369,11 +1363,6 @@ const PdfQrHelper = {
       const nw = doc.getTextWidth(sig.nama);
       doc.setLineWidth(0.35);
       doc.line(xSignCenter - nw / 2, nameY + 1, xSignCenter + nw / 2, nameY + 1);
-      if (sig.nip) {
-        doc.setFont(pdfFont, "normal");
-        doc.setFontSize(9.5);
-        doc.text(`NIP. ${sig.nip}`, xSignCenter, nameY + 5.2, { align: "center" });
-      }
     }
 
     // 5. FOOTER VERIFIKASI (POJOK KIRI: TTE JIKA NON-FISIK | POJOK KANAN: WATERMARK QR + TIMESTAMP)
@@ -1454,7 +1443,7 @@ const PdfQrHelper = {
       kontenHtml: st.konten_html,
       ttdJabatan: sig.jabatan,
       ttdNama: sig.nama,
-      ttdNip: sig.nip,
+      ttdNip: '',
       formatOpts: opts,
       qrContainerId: "print-tte-slot",
       tteQrImgHtml,

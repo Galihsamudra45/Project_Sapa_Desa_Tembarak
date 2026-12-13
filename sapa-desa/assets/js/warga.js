@@ -361,6 +361,15 @@ const Warga = {
   },
 
   async submitDynamicForm(activeJenis, persyaratan, session) {
+    if (!session?.user?.id) {
+      App.showToast("Sesi login Anda berakhir. Silakan masuk kembali.", "error");
+      return;
+    }
+    if (!session.penduduk?.id && !db.isSupabaseActive()) {
+      App.showToast("Data kependudukan (NIK/KK) belum ditemukan pada akun Anda.", "error");
+      return;
+    }
+
     const form = document.getElementById('form-ajukan-surat-dinamis');
     const fd = new FormData(form);
     const data_formulir = {};
@@ -381,38 +390,60 @@ const Warga = {
     const autoWaNotifEl = document.getElementById('warga-auto-wa-notif');
     const shouldOpenWaModal = autoWaNotifEl ? autoWaNotifEl.checked : true;
 
-    if (waPhoneInput && waPhoneInput !== (session.penduduk?.no_telepon || '')) {
-      const updatedPend = await db.updatePendudukProfile(session.penduduk.id, { no_telepon: waPhoneInput });
-      if (updatedPend) {
-        session.penduduk = updatedPend;
-        db.setSession(session);
-      }
+    const submitBtn = form?.querySelector('button[type="submit"]');
+    const origBtnHtml = submitBtn?.innerHTML || '';
+    if (submitBtn) {
+      submitBtn.disabled = true;
+      submitBtn.textContent = 'Menyimpan pengajuan...';
     }
 
-    const created = await db.createPengajuan({
-      penduduk_id: session.penduduk.id,
-      jenis_surat_id: activeJenis.id,
-      metode_pengambilan: metode,
-      data_formulir,
-      keperluan: data_formulir.keperluan || activeJenis.nama_surat,
-      files: Object.values(this.pendingFiles)
-    });
+    try {
+      if (waPhoneInput && session.penduduk?.id && waPhoneInput !== (session.penduduk?.no_telepon || '')) {
+        const updatedPend = await db.updatePendudukProfile(session.penduduk.id, { no_telepon: waPhoneInput });
+        if (updatedPend) {
+          session.penduduk = updatedPend;
+          db.setSession(session);
+        }
+      }
 
-    await this.switchTab('tracking', { pengajuanId: created.id });
-    App.showWaNotifToast({
-      title: `Pengajuan ${created.nomor_tiket} Terkirim!`,
-      summary: `${activeJenis.nama_surat} masuk antrean petugas & siap dikirim ke WhatsApp Desa.`,
-      pengajuan: created,
-      direction: 'to_admin',
-      actionLabel: 'Buka Notif WA'
-    });
-
-    if (shouldOpenWaModal) {
-      await App.openSuratWaNotifModal(created, {
-        direction: 'to_admin',
-        title: `Pengajuan Terkirim — Notif WA (${created.nomor_tiket})`,
-        subtitle: 'Teruskan notifikasi pengajuan surat Anda ke WhatsApp Petugas Pelayanan Desa Tembarak agar segera diverifikasi.'
+      const created = await db.createPengajuan({
+        penduduk_id: session.penduduk?.id || null,
+        jenis_surat_id: activeJenis.id,
+        metode_pengambilan: metode,
+        data_formulir,
+        keperluan: data_formulir.keperluan || activeJenis.nama_surat,
+        files: Object.values(this.pendingFiles)
       });
+
+      if (!created?.id) {
+        throw new Error("Pengajuan gagal tercatat pada database.");
+      }
+
+      this.pendingFiles = {};
+      await this.switchTab('tracking', { pengajuanId: created.id });
+      App.showWaNotifToast({
+        title: `Pengajuan ${created.nomor_tiket} Terkirim!`,
+        summary: `${activeJenis.nama_surat} tercatat dan siap dikirim ke WhatsApp Desa.`,
+        pengajuan: created,
+        direction: 'to_admin',
+        actionLabel: 'Buka Notif WA'
+      });
+
+      if (shouldOpenWaModal) {
+        await App.openSuratWaNotifModal(created, {
+          direction: 'to_admin',
+          title: `Pengajuan Terkirim — Notif WA (${created.nomor_tiket})`,
+          subtitle: 'Teruskan notifikasi pengajuan surat Anda ke WhatsApp Petugas Pelayanan Desa Tembarak agar segera diverifikasi.'
+        });
+      }
+    } catch (err) {
+      App.showToast(err?.message || "Gagal menyimpan pengajuan surat. Pastikan koneksi dan data profil Anda lengkap.", "error", 7000);
+    } finally {
+      if (submitBtn) {
+        submitBtn.disabled = false;
+        submitBtn.innerHTML = origBtnHtml;
+        App.refreshIcons();
+      }
     }
   },
 
@@ -736,7 +767,7 @@ const Warga = {
       kontenHtml: st.konten_html,
       ttdJabatan: sig.jabatan,
       ttdNama: sig.nama,
-      ttdNip: sig.nip,
+      ttdNip: '',
       formatOpts: st.format_surat,
       qrContainerId: 'warga-modal-tte-qr',
       editable: false,

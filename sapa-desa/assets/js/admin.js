@@ -74,6 +74,9 @@ const Admin = {
   },
 
   async renderDashboard(container) {
+    if (db.isSupabaseActive()) {
+      await db.seedSupabaseMasterIfEmpty(false);
+    }
     const [all, wadulList] = await Promise.all([db.getPengajuanList(), db.getPengaduan()]);
     const count = (st) => all.filter(x => x.status === st).length;
     const terbitCount = all.filter(x => ['Terbit Digital', 'Siap Diambil', 'Selesai'].includes(x.status)).length;
@@ -409,7 +412,7 @@ const Admin = {
       kode_klasifikasi: "470",
       penandatangan_jabatan: `Kepala ${namaDesa}`,
       penandatangan_nama: kadesRecord?.nama || profil?.nama_kades || "Johan Harmoko",
-      penandatangan_nip: kadesRecord?.nip || "",
+      penandatangan_nip: "",
       konten_template: "Yang bertanda tangan di bawah ini Kepala Desa Tembarak menerangkan bahwa:\n\nNama Lengkap : {{nama_lengkap}}\nNIK : {{nik}}\nAlamat : {{alamat}}\n\nSurat keterangan ini dibuat untuk keperluan: {{keperluan}}.\n\nDemikian surat keterangan ini dibuat untuk dipergunakan sebagaimana mestinya."
     };
 
@@ -444,9 +447,6 @@ const Admin = {
     const defaultTtdJab = isNonFisik
       ? (existingSurat?.penandatangan_jabatan || `Kepala ${namaDesa}`)
       : (existingSurat?.penandatangan_jabatan || `Kepala ${namaDesa}`);
-    const defaultTtdNip = existingSurat?.penandatangan_nip !== undefined
-      ? existingSurat.penandatangan_nip
-      : (isNonFisik ? (kadesRecord?.nip || "") : (kadesRecord?.nip || ""));
 
     const baseFormat = PdfQrHelper.getDefaultFormatOptions(profil, kontak);
     const initFormat = PdfQrHelper.mergeFormatOptions(baseFormat, existingSurat?.format_surat);
@@ -494,7 +494,7 @@ const Admin = {
       const judul = document.getElementById('prs-judul')?.value || defaultJudul;
       const ttdNama = document.getElementById('prs-ttd-nama')?.value || '';
       const ttdJab = document.getElementById('prs-ttd-jab')?.value || '';
-      const ttdNip = document.getElementById('prs-ttd-nip')?.value || '';
+      const ttdNip = '';
 
       wrap.innerHTML = PdfQrHelper.buildLetterPreviewHtml({
         profil: this._editorState.profil,
@@ -642,7 +642,6 @@ const Admin = {
 
               <div><label class="font-semibold block mb-0.5 text-[11px]">Jabatan Penandatangan</label><input id="prs-ttd-jab" type="text" value="${PdfQrHelper.escapeAttr(defaultTtdJab)}" class="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg"></div>
               <div><label class="font-semibold block mb-0.5 text-[11px]">Nama Penandatangan</label><input id="prs-ttd-nama" type="text" value="${PdfQrHelper.escapeAttr(defaultTtdNama)}" class="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg font-semibold"></div>
-              <div><label class="font-semibold block mb-0.5 text-[11px]">NIP (Opsional)</label><input id="prs-ttd-nip" type="text" value="${PdfQrHelper.escapeAttr(defaultTtdNip)}" placeholder="Kosongkan jika tanpa NIP" class="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg"></div>
             </div>
 
             <!-- SISIPKAN VARIABEL WARGA CEPAT -->
@@ -959,13 +958,11 @@ const Admin = {
     document.getElementById('btn-preset-kades')?.addEventListener('click', () => {
       document.getElementById('prs-ttd-jab').value = `Kepala ${namaDesa}`;
       document.getElementById('prs-ttd-nama').value = profil?.nama_kades || kadesRecord?.nama || "Johan Harmoko";
-      document.getElementById('prs-ttd-nip').value = kadesRecord?.nip || "";
       renderLivePaper(true);
     });
     document.getElementById('btn-preset-sekdes')?.addEventListener('click', () => {
       document.getElementById('prs-ttd-jab').value = `a.n. Kepala ${namaDesa}\nSekretaris Desa`;
       document.getElementById('prs-ttd-nama').value = sekdesRecord?.nama || "Siti Aminah, S.AP";
-      document.getElementById('prs-ttd-nip').value = sekdesRecord?.nip || "19820415 200801 2 011";
       renderLivePaper(true);
     });
 
@@ -980,7 +977,7 @@ const Admin = {
       const el = document.getElementById('preview-judul-surat');
       if (el) el.textContent = e.target.value || active.jenis_surat?.nama_surat || 'SURAT KETERANGAN';
     });
-    ['prs-tgl', 'prs-ttd-nama', 'prs-ttd-jab', 'prs-ttd-nip'].forEach(id => {
+    ['prs-tgl', 'prs-ttd-nama', 'prs-ttd-jab'].forEach(id => {
       document.getElementById(id)?.addEventListener('input', () => renderLivePaper(true));
     });
 
@@ -1051,7 +1048,7 @@ const Admin = {
       tte_aktif: isNonFisik,
       penandatangan_nama: document.getElementById('prs-ttd-nama')?.value?.trim() || '',
       penandatangan_jabatan: document.getElementById('prs-ttd-jab')?.value?.trim() || '',
-      penandatangan_nip: document.getElementById('prs-ttd-nip')?.value?.trim() || ''
+      penandatangan_nip: ''
     };
   },
 
@@ -1245,7 +1242,7 @@ const Admin = {
       kontenHtml: st.konten_html,
       ttdJabatan: sig.jabatan,
       ttdNama: sig.nama,
-      ttdNip: sig.nip,
+      ttdNip: '',
       formatOpts: st.format_surat,
       qrContainerId: 'arsip-modal-tte-qr',
       editable: false,
@@ -1892,9 +1889,10 @@ const Admin = {
           <p class="text-[#64748B]">Hanya masukkan <strong>Project URL</strong> dan <strong>Anon Public Key</strong>. Jangan pernah menaruh Service Role Key di frontend.</p>
           <div><label class="font-bold block mb-1">Supabase Project URL</label><input id="cfg-url" type="url" value="${cfg.url || ''}" placeholder="https://xxxxx.supabase.co" class="w-full px-3 py-2 border rounded-xl"></div>
           <div><label class="font-bold block mb-1">Supabase Anon Public Key</label><input id="cfg-key" type="text" value="${cfg.anonKey || ''}" placeholder="eyJhbGci..." class="w-full px-3 py-2 border rounded-xl"></div>
-          <div class="flex gap-2">
-            <button type="submit" class="px-4 py-2 bg-[#2563EB] text-white font-bold rounded-xl">Simpan & Hubungkan</button>
+          <div class="flex flex-wrap gap-2">
+            <button type="submit" class="px-4 py-2 bg-[#2563EB] text-white font-bold rounded-xl">Simpan &amp; Hubungkan</button>
             <button type="button" onclick="Admin.testSupabase()" class="px-4 py-2 bg-slate-100 font-bold rounded-xl">Uji Koneksi</button>
+            <button type="button" onclick="Admin.syncSupabaseMaster()" class="px-4 py-2 bg-[#FEF3C7] hover:bg-amber-200 text-[#0B2559] font-bold rounded-xl">Sinkronkan Master Layanan</button>
           </div>
         </form>
         <form id="form-admin-own-pass" class="gov-card p-6 space-y-4 text-xs">
@@ -1995,5 +1993,14 @@ const Admin = {
     const key = document.getElementById('cfg-key').value;
     const res = await SupabaseManager.testConnection(url, key);
     App.showToast(res.message, res.success ? "success" : "error");
+  },
+
+  async syncSupabaseMaster() {
+    const res = await db.seedSupabaseMasterIfEmpty(true);
+    if (res.synced) {
+      App.showToast(`Master layanan (${res.count} jenis surat) & data portal berhasil disinkronkan ke Supabase.`, "success", 5000);
+    } else {
+      App.showToast(res.error || "Supabase belum terhubung atau sinkronisasi gagal.", "error");
+    }
   }
 };

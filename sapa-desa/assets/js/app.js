@@ -1914,7 +1914,7 @@ const App = {
         }
         <h3 class="font-bold text-sm text-[#1E293B]">${this.escapeHtml(p.nama)}</h3>
         <p class="text-xs font-bold text-[#2563EB]">${this.escapeHtml(p.jabatan)}</p>
-        <p class="text-[11px] text-[#64748B]">${p.nip && p.nip !== '-' ? `NIP/Ket: ${this.escapeHtml(p.nip)}` : 'Perangkat Desa Tembarak'}</p>
+        <p class="text-[11px] text-[#64748B]">Pemerintah Desa Tembarak</p>
       </div>
     `).join('');
   },

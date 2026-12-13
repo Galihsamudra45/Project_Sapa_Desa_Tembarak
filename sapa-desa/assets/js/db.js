@@ -61,6 +61,138 @@ const db = {
     return `${prefix}-${Date.now()}-${Math.floor(Math.random() * 10000)}`;
   },
 
+  isUuid(val) {
+    return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(String(val || "").trim());
+  },
+
+  toSeedUuid(groupCode = 1, rawId = "", fallbackNum = 1) {
+    if (this.isUuid(rawId)) return String(rawId).trim().toLowerCase();
+    const numMatch = String(rawId || "").match(/(\d+)/);
+    const num = numMatch ? parseInt(numMatch[1], 10) : fallbackNum;
+    const gHex = String(Math.max(1, Number(groupCode) || 1)).padStart(4, "0").slice(-4);
+    const nHex = String(Math.max(1, num)).padStart(12, "0").slice(-12);
+    return `00000000-0000-4000-${gHex}-${nHex}`;
+  },
+
+  async seedSupabaseMasterIfEmpty(force = false) {
+    const client = SupabaseManager.getClient();
+    if (!client || !SupabaseManager.isConfigured()) return { synced: false, reason: "not_configured" };
+    const sess = this.getSession();
+    if (!sess?.isLoggedIn || sess.user?.role !== "admin") return { synced: false, reason: "not_admin" };
+
+    try {
+      if (!force) {
+        const { count, error: cntErr } = await client.from('jenis_surat').select('id', { count: 'exact', head: true });
+        if (!cntErr && (count || 0) > 0) return { synced: false, reason: "already_seeded" };
+      }
+
+      const mock = INITIAL_MOCK_DATA;
+      const jenisRows = (mock.jenis_surat || []).map((j, idx) => ({
+        id: this.toSeedUuid(8001, j.id, idx + 1),
+        kode_surat: j.kode_surat,
+        nama_surat: j.nama_surat,
+        kategori: j.kategori || "Kependudukan",
+        deskripsi: j.deskripsi || "",
+        prosedur: Array.isArray(j.prosedur) ? j.prosedur : [],
+        estimasi_waktu: j.estimasi_waktu || "1 Hari Kerja",
+        biaya: j.biaya || "Gratis (Rp 0)",
+        icon: j.icon || "file-text",
+        butuh_persetujuan: Boolean(j.butuh_persetujuan),
+        form_fields: Array.isArray(j.form_fields) ? j.form_fields : [],
+        urutan: j.urutan || idx + 1,
+        status_aktif: j.status_aktif !== false
+      }));
+
+      const { error: jErr } = await client.from('jenis_surat').upsert(jenisRows, { onConflict: 'kode_surat' });
+      if (jErr) return { synced: false, error: jErr.message };
+
+      const { data: liveJenis } = await client.from('jenis_surat').select('id, kode_surat');
+      const kodeToRealId = {};
+      (liveJenis || []).forEach(row => {
+        kodeToRealId[row.kode_surat] = row.id;
+      });
+      const mockIdToRealId = {};
+      (mock.jenis_surat || []).forEach((j, idx) => {
+        mockIdToRealId[j.id] = kodeToRealId[j.kode_surat] || jenisRows[idx].id;
+      });
+
+      const { count: reqCount } = await client.from('persyaratan_surat').select('id', { count: 'exact', head: true });
+      if ((reqCount || 0) === 0 && Array.isArray(mock.persyaratan_surat)) {
+        const reqRows = mock.persyaratan_surat
+          .filter(r => mockIdToRealId[r.jenis_surat_id])
+          .map((r, idx) => ({
+            id: this.toSeedUuid(8002, r.id, idx + 1),
+            jenis_surat_id: mockIdToRealId[r.jenis_surat_id],
+            nama_dokumen: r.nama_dokumen,
+            wajib: r.wajib !== false,
+            format_diizinkan: r.format_diizinkan || "pdf,jpg,jpeg,png",
+            maks_ukuran_kb: Number(r.maks_ukuran_kb) || 2048,
+            keterangan: r.keterangan || "",
+            urutan: r.urutan || idx + 1
+          }));
+        if (reqRows.length) await client.from('persyaratan_surat').upsert(reqRows);
+      }
+
+      const { count: tplCount } = await client.from('template_surat').select('id', { count: 'exact', head: true });
+      if ((tplCount || 0) === 0 && Array.isArray(mock.template_surat)) {
+        const tplRows = mock.template_surat
+          .filter(t => mockIdToRealId[t.jenis_surat_id])
+          .map((t, idx) => ({
+            id: this.toSeedUuid(8003, t.id, idx + 1),
+            jenis_surat_id: mockIdToRealId[t.jenis_surat_id],
+            nama_template: t.nama_template,
+            kode_klasifikasi: t.kode_klasifikasi || "470",
+            konten_template: t.konten_template,
+            penandatangan_jabatan: t.penandatangan_jabatan || "Kepala Desa Tembarak",
+            penandatangan_nama: t.penandatangan_nama || "Johan Harmoko",
+            penandatangan_nip: t.penandatangan_nip || "",
+            status_aktif: t.status_aktif !== false
+          }));
+        if (tplRows.length) await client.from('template_surat').upsert(tplRows);
+      }
+
+      const { count: profCount } = await client.from('profil_desa').select('id', { count: 'exact', head: true });
+      if ((profCount || 0) === 0 && mock.profil_desa) {
+        const pr = mock.profil_desa;
+        await client.from('profil_desa').upsert([{
+          id: this.toSeedUuid(8004, pr.id, 1),
+          nama_desa: pr.nama_desa,
+          kecamatan: pr.kecamatan,
+          kabupaten: pr.kabupaten,
+          provinsi: pr.provinsi,
+          kode_pos: pr.kode_pos,
+          tagline: pr.tagline,
+          sejarah: pr.sejarah,
+          visi: pr.visi,
+          misi: pr.misi || [],
+          sambutan_kades: pr.sambutan_kades,
+          nama_kades: pr.nama_kades,
+          foto_kades_url: pr.foto_kades_url || "",
+          logo_url: pr.logo_url || "assets/img/logo-pemkab-nganjuk.png",
+          video_profil_url: pr.video_profil_url
+        }]);
+      }
+
+      const { count: ktkCount } = await client.from('kontak_desa').select('id', { count: 'exact', head: true });
+      if ((ktkCount || 0) === 0 && mock.kontak_desa) {
+        const kt = mock.kontak_desa;
+        await client.from('kontak_desa').upsert([{
+          id: this.toSeedUuid(8005, kt.id, 1),
+          alamat: kt.alamat,
+          email: kt.email,
+          telepon: kt.telepon,
+          whatsapp: kt.whatsapp,
+          jam_operasional: kt.jam_operasional,
+          maps_embed: kt.maps_embed
+        }]);
+      }
+
+      return { synced: true, count: jenisRows.length };
+    } catch (e) {
+      return { synced: false, error: e.message };
+    }
+  },
+
   // ==========================================
   // 2. AUTENTIKASI & SESI (WARGA & ADMIN)
   // ==========================================
@@ -657,10 +789,20 @@ const db = {
     const client = SupabaseManager.getClient();
     if (client) {
       try {
-        let q = client.from('persyaratan_surat').select('*').order('urutan');
-        if (jenisSuratId) q = q.eq('jenis_surat_id', jenisSuratId);
-        const { data, error } = await q;
-        if (!error && data) return data;
+        let resolvedJenisId = jenisSuratId;
+        if (jenisSuratId && !this.isUuid(jenisSuratId)) {
+          const mockJenis = this.getStore().jenis_surat.find(j => j.id === jenisSuratId);
+          if (mockJenis?.kode_surat) {
+            const { data: liveJs } = await client.from('jenis_surat').select('id').eq('kode_surat', mockJenis.kode_surat).maybeSingle();
+            if (liveJs?.id) resolvedJenisId = liveJs.id;
+          }
+        }
+        if (!jenisSuratId || this.isUuid(resolvedJenisId)) {
+          let q = client.from('persyaratan_surat').select('*').order('urutan');
+          if (resolvedJenisId) q = q.eq('jenis_surat_id', resolvedJenisId);
+          const { data, error } = await q;
+          if (!error && data?.length) return data;
+        }
       } catch (e) {}
     }
     let list = this.getStore().persyaratan_surat;
@@ -702,14 +844,28 @@ const db = {
     const client = SupabaseManager.getClient();
     if (client) {
       try {
-        let q = client.from('template_surat').select('*');
-        if (jenisSuratId) q = q.eq('jenis_surat_id', jenisSuratId);
-        const { data, error } = await q;
-        if (!error && data?.length) return data;
+        let resolvedJenisId = jenisSuratId;
+        if (jenisSuratId && !this.isUuid(jenisSuratId)) {
+          const mockJenis = this.getStore().jenis_surat.find(j => j.id === jenisSuratId);
+          if (mockJenis?.kode_surat) {
+            const { data: liveJs } = await client.from('jenis_surat').select('id').eq('kode_surat', mockJenis.kode_surat).maybeSingle();
+            if (liveJs?.id) resolvedJenisId = liveJs.id;
+          }
+        }
+        if (!jenisSuratId || this.isUuid(resolvedJenisId)) {
+          let q = client.from('template_surat').select('*');
+          if (resolvedJenisId) q = q.eq('jenis_surat_id', resolvedJenisId);
+          const { data, error } = await q;
+          if (!error && data?.length) return data;
+        }
       } catch (e) {}
     }
     let list = this.getStore().template_surat;
-    if (jenisSuratId) list = list.filter(t => t.jenis_surat_id === jenisSuratId);
+    if (jenisSuratId) {
+      const targetKode = !this.isUuid(jenisSuratId) ? null : (await this.getJenisSurat(false)).find(j => j.id === jenisSuratId)?.kode_surat;
+      const mockMatchId = targetKode ? this.getStore().jenis_surat.find(j => j.kode_surat === targetKode)?.id : jenisSuratId;
+      list = list.filter(t => t.jenis_surat_id === jenisSuratId || (mockMatchId && t.jenis_surat_id === mockMatchId));
+    }
     return list;
   },
 
@@ -739,17 +895,52 @@ const db = {
     });
   },
 
+  _mergeById(localArr = [], remoteArr = []) {
+    const byId = new Map();
+    (localArr || []).forEach(item => {
+      if (item?.id) byId.set(item.id, item);
+    });
+    (remoteArr || []).forEach(item => {
+      if (item?.id) byId.set(item.id, { ...(byId.get(item.id) || {}), ...item });
+    });
+    return Array.from(byId.values());
+  },
+
+  async _buildHydratedStoreFromSupabase(client, baseStore) {
+    const [pRes, jsRes, dokRes, riwRes, stRes, kpRes] = await Promise.all([
+      client.from('penduduk').select('*'),
+      client.from('jenis_surat').select('*'),
+      client.from('dokumen_pengajuan').select('*'),
+      client.from('riwayat_status').select('*'),
+      client.from('surat_terbit').select('*'),
+      client.from('kode_pengambilan').select('*')
+    ]);
+    return {
+      ...baseStore,
+      penduduk: !pRes.error && Array.isArray(pRes.data) ? this._mergeById(baseStore.penduduk, pRes.data) : baseStore.penduduk,
+      jenis_surat: !jsRes.error && Array.isArray(jsRes.data) ? this._mergeById(baseStore.jenis_surat, jsRes.data) : baseStore.jenis_surat,
+      dokumen_pengajuan: !dokRes.error && Array.isArray(dokRes.data) ? this._mergeById(baseStore.dokumen_pengajuan, dokRes.data) : baseStore.dokumen_pengajuan,
+      riwayat_status: !riwRes.error && Array.isArray(riwRes.data) ? this._mergeById(baseStore.riwayat_status, riwRes.data) : baseStore.riwayat_status,
+      surat_terbit: !stRes.error && Array.isArray(stRes.data) ? this._mergeById(baseStore.surat_terbit, stRes.data) : baseStore.surat_terbit,
+      kode_pengambilan: !kpRes.error && Array.isArray(kpRes.data) ? this._mergeById(baseStore.kode_pengambilan, kpRes.data) : baseStore.kode_pengambilan
+    };
+  },
+
   async getPengajuanList(filters = {}) {
-    const store = this.getStore();
+    let store = this.getStore();
     let list = [...store.pengajuan_surat];
 
     const client = SupabaseManager.getClient();
     if (client && SupabaseManager.isConfigured()) {
       try {
         let q = client.from('pengajuan_surat').select('*').order('tanggal_diajukan', { ascending: false });
-        if (filters.penduduk_id) q = q.eq('penduduk_id', filters.penduduk_id);
-        const { data, error } = await q;
-        if (!error && data) list = data;
+        if (filters.penduduk_id && this.isUuid(filters.penduduk_id)) q = q.eq('penduduk_id', filters.penduduk_id);
+        const [{ data, error }, hydratedStore] = await Promise.all([
+          q,
+          this._buildHydratedStoreFromSupabase(client, store)
+        ]);
+        store = hydratedStore;
+        if (!error && Array.isArray(data)) list = data;
       } catch (e) {}
     }
 
@@ -860,7 +1051,20 @@ const db = {
   },
 
   async getPengajuanById(id) {
-    const store = this.getStore();
+    let store = this.getStore();
+    const client = SupabaseManager.getClient();
+    if (client && SupabaseManager.isConfigured()) {
+      try {
+        let q = client.from('pengajuan_surat').select('*');
+        if (this.isUuid(id)) q = q.eq('id', id);
+        else q = q.eq('nomor_tiket', id);
+        const { data: row, error } = await q.maybeSingle();
+        if (!error && row) {
+          store = await this._buildHydratedStoreFromSupabase(client, store);
+          return this.hydratePengajuan(row, store);
+        }
+      } catch (e) {}
+    }
     const p = store.pengajuan_surat.find(x => x.id === id || x.nomor_tiket === id);
     if (!p) return null;
     return this.hydratePengajuan(p, store);
@@ -868,16 +1072,77 @@ const db = {
 
   async createPengajuan({ penduduk_id, jenis_surat_id, metode_pengambilan, data_formulir, keperluan, files = [] }) {
     const store = this.getStore();
-    const penduduk = store.penduduk.find(p => p.id === penduduk_id);
+    const client = SupabaseManager.getClient();
+    const isSupa = Boolean(client && SupabaseManager.isConfigured());
+    const sess = this.getSession();
     const now = new Date().toISOString();
-    const tiket = `REG-${new Date().getFullYear()}-${String(store.pengajuan_surat.length + 1).padStart(4, '0')}`;
+    const year = new Date().getFullYear();
+
+    let resolvedPendudukId = penduduk_id;
+    let resolvedJenisId = jenis_surat_id;
+    let pendudukObj = store.penduduk.find(p => p.id === penduduk_id) || sess?.penduduk || null;
+    let jenisObj = store.jenis_surat.find(j => j.id === jenis_surat_id) || null;
+    let tiket = `REG-${year}-${String(store.pengajuan_surat.length + 1).padStart(4, '0')}`;
     const pengajuanId = this.generateId("pgj");
+
+    let livePersyaratanMap = null;
+    if (isSupa) {
+      const { data: authRes, error: authErr } = await client.auth.getUser();
+      const authUser = authRes?.user;
+      if (authErr || !authUser) {
+        throw new Error("Sesi autentikasi Supabase berakhir atau tidak aktif. Silakan keluar lalu masuk kembali.");
+      }
+
+      // 1. Pastikan penduduk_id valid & terdaftar pada Supabase
+      const { data: supaPend } = await client.from('penduduk').select('*').eq('user_id', authUser.id).maybeSingle();
+      if (supaPend?.id) {
+        resolvedPendudukId = supaPend.id;
+        pendudukObj = supaPend;
+        if (sess) {
+          sess.penduduk = supaPend;
+          this.setSession(sess);
+        }
+      } else if (!this.isUuid(resolvedPendudukId)) {
+        throw new Error("Data kependudukan (NIK/KK) Anda belum tersimpan di Supabase. Lengkapi profil terlebih dahulu atau hubungi Admin.");
+      }
+
+      // 2. Pastikan jenis_surat_id valid UUID di tabel Supabase jenis_surat
+      const { data: supaJenisAll, error: jsErr } = await client.from('jenis_surat').select('*');
+      if (jsErr) throw new Error(`Gagal memuat master layanan surat: ${jsErr.message}`);
+      if (!supaJenisAll || supaJenisAll.length === 0) {
+        throw new Error("Master Layanan Surat di Supabase masih kosong. Silakan login sebagai Admin sekali atau jalankan SQL seed layanan terlebih dahulu.");
+      }
+
+      let matchedJenis = supaJenisAll.find(j => j.id === jenis_surat_id);
+      if (!matchedJenis && jenisObj) {
+        matchedJenis = supaJenisAll.find(j => j.kode_surat === jenisObj.kode_surat || j.nama_surat === jenisObj.nama_surat);
+      }
+      if (!matchedJenis) {
+        throw new Error("Jenis surat yang dipilih tidak ditemukan pada master layanan Supabase.");
+      }
+      resolvedJenisId = matchedJenis.id;
+      jenisObj = matchedJenis;
+
+      const { data: supaReqs } = await client.from('persyaratan_surat').select('id, nama_dokumen').eq('jenis_surat_id', resolvedJenisId);
+      livePersyaratanMap = supaReqs || [];
+
+      // 3. Buat nomor tiket unik agar tidak bentrok constraint UNIQUE di Supabase
+      const { count: pgjCount } = await client.from('pengajuan_surat').select('id', { count: 'exact', head: true });
+      let seqNum = (pgjCount || 0) + 1;
+      let candidate = `REG-${year}-${String(seqNum).padStart(4, '0')}`;
+      const { data: dupTicket } = await client.from('pengajuan_surat').select('id').eq('nomor_tiket', candidate).maybeSingle();
+      if (dupTicket) {
+        const suffix = String(Date.now()).slice(-4);
+        candidate = `REG-${year}-${String(seqNum).padStart(4, '0')}-${suffix}`;
+      }
+      tiket = candidate;
+    }
 
     const newPengajuan = {
       id: pengajuanId,
       nomor_tiket: tiket,
-      penduduk_id,
-      jenis_surat_id,
+      penduduk_id: resolvedPendudukId,
+      jenis_surat_id: resolvedJenisId,
       metode_pengambilan,
       data_formulir: data_formulir || {},
       keperluan: keperluan || data_formulir?.keperluan || "-",
@@ -888,26 +1153,36 @@ const db = {
     };
 
     const uploadedDocs = [];
-    const client = SupabaseManager.getClient();
-    const sess = this.getSession();
-
     for (const item of files) {
-      let storagePath = `local/${pengajuanId}/${item.file.name}`;
+      const safeName = String(item.file.name || "berkas").replace(/[^a-zA-Z0-9._-]/g, "_");
+      let storagePath = `local/${pengajuanId}/${safeName}`;
       let dataUrl = "";
-      if (client && SupabaseManager.isConfigured() && sess?.user?.id) {
-        const path = `${sess.user.id}/${pengajuanId}/${Date.now()}_${item.file.name}`;
+      if (isSupa && sess?.user?.id) {
+        const path = `${sess.user.id}/${pengajuanId}/${Date.now()}_${safeName}`;
         const { error: upErr } = await client.storage.from('dokumen-warga').upload(path, item.file);
-        if (!upErr) storagePath = path;
+        if (upErr) {
+          console.warn("Storage upload warning:", upErr.message);
+        } else {
+          storagePath = path;
+        }
       } else {
-        // Simpan preview lokal (batasi agar localStorage tidak penuh)
         if (item.file.size <= 1024 * 1024) {
           dataUrl = await this.fileToDataUrl(item.file);
         }
       }
+
+      let resolvedReqId = item.persyaratan_id;
+      if (isSupa) {
+        if (!this.isUuid(resolvedReqId)) {
+          const matchedReq = (livePersyaratanMap || []).find(r => r.nama_dokumen === item.nama_dokumen);
+          resolvedReqId = matchedReq?.id || null;
+        }
+      }
+
       uploadedDocs.push({
         id: this.generateId("dok"),
         pengajuan_id: pengajuanId,
-        persyaratan_id: item.persyaratan_id,
+        persyaratan_id: resolvedReqId || null,
         nama_dokumen: item.nama_dokumen,
         nama_file: item.file.name,
         storage_path: storagePath,
@@ -925,41 +1200,49 @@ const db = {
       pengajuan_id: pengajuanId,
       status: "Diajukan",
       catatan: "Pengajuan surat dikirim oleh warga.",
-      nama_petugas: penduduk?.nama_lengkap || "Warga",
+      nama_petugas: pendudukObj?.nama_lengkap || "Warga",
       created_at: now
     };
 
-    if (client && SupabaseManager.isConfigured()) {
-      try {
-        await client.from('pengajuan_surat').insert([{
-          id: newPengajuan.id,
-          nomor_tiket: newPengajuan.nomor_tiket,
-          penduduk_id: newPengajuan.penduduk_id,
-          jenis_surat_id: newPengajuan.jenis_surat_id,
-          metode_pengambilan: newPengajuan.metode_pengambilan,
-          data_formulir: newPengajuan.data_formulir,
-          keperluan: newPengajuan.keperluan,
-          status: newPengajuan.status,
-          catatan_petugas: newPengajuan.catatan_petugas
-        }]);
-        if (uploadedDocs.length) {
-          await client.from('dokumen_pengajuan').insert(uploadedDocs.map(({ data_url, ...rest }) => rest));
-        }
-        await client.from('riwayat_status').insert([{
-          pengajuan_id: pengajuanId,
-          status: "Diajukan",
-          catatan: initialHistory.catatan,
-          nama_petugas: initialHistory.nama_petugas
-        }]);
-      } catch (e) {
-        console.warn("Supabase insert pengajuan error:", e);
+    if (isSupa) {
+      const { error: pgjErr } = await client.from('pengajuan_surat').insert([{
+        id: newPengajuan.id,
+        nomor_tiket: newPengajuan.nomor_tiket,
+        penduduk_id: newPengajuan.penduduk_id,
+        jenis_surat_id: newPengajuan.jenis_surat_id,
+        metode_pengambilan: newPengajuan.metode_pengambilan,
+        data_formulir: newPengajuan.data_formulir,
+        keperluan: newPengajuan.keperluan,
+        status: newPengajuan.status,
+        catatan_petugas: newPengajuan.catatan_petugas
+      }]);
+      if (pgjErr) {
+        throw new Error(`Gagal menyimpan pengajuan ke Supabase: ${pgjErr.message}`);
       }
+
+      if (uploadedDocs.length) {
+        const { error: dokErr } = await client.from('dokumen_pengajuan').insert(uploadedDocs.map(({ data_url, ...rest }) => rest));
+        if (dokErr) console.warn("Dokumen insert warning:", dokErr.message);
+      }
+
+      const { error: riwErr } = await client.from('riwayat_status').insert([{
+        pengajuan_id: pengajuanId,
+        status: "Diajukan",
+        catatan: initialHistory.catatan,
+        nama_petugas: initialHistory.nama_petugas
+      }]);
+      if (riwErr) console.warn("Riwayat insert warning:", riwErr.message);
     }
 
+    if (pendudukObj?.id && !store.penduduk.some(x => x.id === pendudukObj.id)) {
+      store.penduduk.push(pendudukObj);
+    }
+    if (jenisObj?.id && !store.jenis_surat.some(x => x.id === jenisObj.id)) {
+      store.jenis_surat.push(jenisObj);
+    }
     store.pengajuan_surat.unshift(newPengajuan);
     store.dokumen_pengajuan.push(...uploadedDocs);
     store.riwayat_status.push(initialHistory);
-    const jenisObj = store.jenis_surat.find(j => j.id === jenis_surat_id) || {};
     this._appendWaNotifToStore(store, {
       pengajuan_id: pengajuanId,
       tujuan: "admin",
@@ -967,14 +1250,14 @@ const db = {
       status_terkait: "Diajukan",
       pesan: this._buildAutoNotifSummary({
         tiket,
-        namaPemohon: penduduk?.nama_lengkap || "Warga",
-        namaSurat: jenisObj.nama_surat || "Surat Keterangan",
+        namaPemohon: pendudukObj?.nama_lengkap || "Warga",
+        namaSurat: jenisObj?.nama_surat || "Surat Keterangan",
         metode: metode_pengambilan,
         status: "Diajukan",
         catatan: newPengajuan.keperluan,
         tujuan: "admin"
       }),
-      pengirim: penduduk?.nama_lengkap || "Warga",
+      pengirim: pendudukObj?.nama_lengkap || "Warga",
       created_at: now
     });
     this.saveStore(store);
@@ -983,24 +1266,40 @@ const db = {
 
   async uploadRevisiDokumen(pengajuanId, persyaratanId, namaDokumen, file, catatanWarga = "") {
     const store = this.getStore();
-    const pIdx = store.pengajuan_surat.findIndex(p => p.id === pengajuanId);
-    if (pIdx === -1) return null;
+    const client = SupabaseManager.getClient();
+    const isSupa = Boolean(client && SupabaseManager.isConfigured());
+    const sess = this.getSession();
+
+    let pObj = store.pengajuan_surat.find(p => p.id === pengajuanId) || null;
+    if (isSupa && !pObj) {
+      const { data: remoteP } = await client.from('pengajuan_surat').select('*').eq('id', pengajuanId).maybeSingle();
+      if (remoteP) pObj = remoteP;
+    }
+    if (!pObj) return null;
 
     const now = new Date().toISOString();
     const existingDocs = store.dokumen_pengajuan.filter(d => d.pengajuan_id === pengajuanId && d.persyaratan_id === persyaratanId);
     const nextVersion = existingDocs.length + 1;
+    const safeName = String(file.name || "revisi").replace(/[^a-zA-Z0-9._-]/g, "_");
+    let storagePath = `local/${pengajuanId}/${safeName}`;
     let dataUrl = "";
-    if (file.size <= 1024 * 1024) {
+
+    if (isSupa && sess?.user?.id) {
+      const path = `${sess.user.id}/${pengajuanId}/${Date.now()}_${safeName}`;
+      const { error: upErr } = await client.storage.from('dokumen-warga').upload(path, file);
+      if (!upErr) storagePath = path;
+    } else if (file.size <= 1024 * 1024) {
       dataUrl = await this.fileToDataUrl(file);
     }
 
+    const validReqId = isSupa ? (this.isUuid(persyaratanId) ? persyaratanId : null) : persyaratanId;
     const newDoc = {
       id: this.generateId("dok"),
       pengajuan_id: pengajuanId,
-      persyaratan_id: persyaratanId,
+      persyaratan_id: validReqId,
       nama_dokumen: namaDokumen,
       nama_file: file.name,
-      storage_path: `local/${pengajuanId}/${file.name}`,
+      storage_path: storagePath,
       mime_type: file.type || "application/octet-stream",
       ukuran_bytes: file.size,
       versi: nextVersion,
@@ -1009,18 +1308,33 @@ const db = {
       uploaded_at: now
     };
 
-    store.dokumen_pengajuan.push(newDoc);
-    store.pengajuan_surat[pIdx].status = "Sedang Diverifikasi";
-    store.pengajuan_surat[pIdx].catatan_petugas = catatanWarga
+    const newCat = catatanWarga
       ? `Warga mengunggah dokumen perbaikan (${catatanWarga}).`
       : "Warga telah mengunggah ulang dokumen perbaikan.";
+    const histCatatan = `Dokumen revisi diunggah (${file.name} v${nextVersion}). ${catatanWarga}`;
+
+    if (isSupa) {
+      const { data_url, ...docPayload } = newDoc;
+      await client.from('dokumen_pengajuan').insert([docPayload]);
+      await client.from('pengajuan_surat').update({ status: "Sedang Diverifikasi", catatan_petugas: newCat, updated_at: now }).eq('id', pengajuanId);
+      await client.from('riwayat_status').insert([{ pengajuan_id: pengajuanId, status: "Sedang Diverifikasi", catatan: histCatatan, nama_petugas: "Warga (Perbaikan Berkas)" }]);
+    }
+
+    let pIdx = store.pengajuan_surat.findIndex(p => p.id === pengajuanId);
+    if (pIdx === -1) {
+      store.pengajuan_surat.unshift({ ...pObj });
+      pIdx = 0;
+    }
+    store.dokumen_pengajuan.push(newDoc);
+    store.pengajuan_surat[pIdx].status = "Sedang Diverifikasi";
+    store.pengajuan_surat[pIdx].catatan_petugas = newCat;
     store.pengajuan_surat[pIdx].updated_at = now;
 
     store.riwayat_status.push({
       id: this.generateId("riw"),
       pengajuan_id: pengajuanId,
       status: "Sedang Diverifikasi",
-      catatan: `Dokumen revisi diunggah (${file.name} v${nextVersion}). ${catatanWarga}`,
+      catatan: histCatatan,
       nama_petugas: "Warga (Perbaikan Berkas)",
       created_at: now
     });
@@ -1047,15 +1361,37 @@ const db = {
     });
 
     this.saveStore(store);
-    return this.hydratePengajuan(store.pengajuan_surat[pIdx], store);
+    return isSupa ? await this.getPengajuanById(pengajuanId) : this.hydratePengajuan(store.pengajuan_surat[pIdx], store);
   },
 
   async updateStatusPengajuan(pengajuanId, newStatus, catatan = "", namaPetugas = "Petugas Administrasi") {
-    const store = this.getStore();
-    const idx = store.pengajuan_surat.findIndex(p => p.id === pengajuanId);
+    let store = this.getStore();
+    const client = SupabaseManager.getClient();
+    const isSupa = Boolean(client && SupabaseManager.isConfigured());
+    const now = new Date().toISOString();
+
+    if (isSupa) {
+      const { error: updErr } = await client.from('pengajuan_surat').update({ status: newStatus, catatan_petugas: catatan, updated_at: now }).eq('id', pengajuanId);
+      if (updErr) console.warn("Supabase update status error:", updErr.message);
+      await client.from('riwayat_status').insert([{ pengajuan_id: pengajuanId, status: newStatus, catatan: catatan || `Status diperbarui menjadi ${newStatus}`, nama_petugas: namaPetugas }]);
+      if (newStatus === 'Disetujui' || newStatus === 'Diproses') {
+        await client.from('dokumen_pengajuan').update({ status_validasi: 'valid' }).eq('pengajuan_id', pengajuanId).eq('status_validasi', 'menunggu');
+      } else if (newStatus === 'Perlu Revisi') {
+        await client.from('dokumen_pengajuan').update({ status_validasi: 'revisi' }).eq('pengajuan_id', pengajuanId);
+      }
+      store = await this._buildHydratedStoreFromSupabase(client, store);
+    }
+
+    let idx = store.pengajuan_surat.findIndex(p => p.id === pengajuanId);
+    if (idx === -1 && isSupa) {
+      const { data: remoteP } = await client.from('pengajuan_surat').select('*').eq('id', pengajuanId).maybeSingle();
+      if (remoteP) {
+        store.pengajuan_surat.unshift(remoteP);
+        idx = 0;
+      }
+    }
     if (idx === -1) return null;
 
-    const now = new Date().toISOString();
     store.pengajuan_surat[idx].status = newStatus;
     store.pengajuan_surat[idx].catatan_petugas = catatan;
     store.pengajuan_surat[idx].updated_at = now;
@@ -1081,14 +1417,6 @@ const db = {
       created_at: now
     });
 
-    const client = SupabaseManager.getClient();
-    if (client && SupabaseManager.isConfigured()) {
-      try {
-        await client.from('pengajuan_surat').update({ status: newStatus, catatan_petugas: catatan, updated_at: now }).eq('id', pengajuanId);
-        await client.from('riwayat_status').insert([{ pengajuan_id: pengajuanId, status: newStatus, catatan, nama_petugas: namaPetugas }]);
-      } catch (e) {}
-    }
-
     const pUpdated = store.pengajuan_surat[idx];
     const pendUpd = store.penduduk.find(x => x.id === pUpdated.penduduk_id) || {};
     const jenisUpd = store.jenis_surat.find(x => x.id === pUpdated.jenis_surat_id) || {};
@@ -1111,7 +1439,7 @@ const db = {
     });
 
     this.saveStore(store);
-    return this.hydratePengajuan(store.pengajuan_surat[idx], store);
+    return isSupa ? await this.getPengajuanById(pengajuanId) : this.hydratePengajuan(store.pengajuan_surat[idx], store);
   },
 
   // ==========================================
@@ -1119,13 +1447,20 @@ const db = {
   // ==========================================
   async saveDraftSurat(pengajuanId, suratPayload, namaPetugas = "Petugas Administrasi") {
     const store = this.getStore();
+    const client = SupabaseManager.getClient();
+    const isSupa = Boolean(client && SupabaseManager.isConfigured());
     const now = new Date().toISOString();
     let existingIdx = store.surat_terbit.findIndex(s => s.pengajuan_id === pengajuanId);
+    let existingRemote = null;
+    if (isSupa) {
+      const { data } = await client.from('surat_terbit').select('*').eq('pengajuan_id', pengajuanId).maybeSingle();
+      existingRemote = data || null;
+    }
 
     const record = {
-      id: existingIdx !== -1 ? store.surat_terbit[existingIdx].id : this.generateId("st"),
+      id: existingRemote?.id || (existingIdx !== -1 ? store.surat_terbit[existingIdx].id : this.generateId("st")),
       pengajuan_id: pengajuanId,
-      template_id: suratPayload.template_id || null,
+      template_id: isSupa ? (this.isUuid(suratPayload.template_id) ? suratPayload.template_id : null) : (suratPayload.template_id || null),
       judul_surat: suratPayload.judul_surat || "",
       nomor_surat: suratPayload.nomor_surat,
       tanggal_terbit: suratPayload.tanggal_terbit || now.split('T')[0],
@@ -1135,26 +1470,36 @@ const db = {
       tte_aktif: Boolean(suratPayload.tte_aktif),
       penandatangan_jabatan: suratPayload.penandatangan_jabatan,
       penandatangan_nama: suratPayload.penandatangan_nama,
-      penandatangan_nip: suratPayload.penandatangan_nip,
+      penandatangan_nip: '',
       status_draft: true,
       updated_at: now,
-      created_at: existingIdx !== -1 ? store.surat_terbit[existingIdx].created_at : now
+      created_at: existingRemote?.created_at || (existingIdx !== -1 ? store.surat_terbit[existingIdx].created_at : now)
     };
+
+    if (isSupa) {
+      const { error: stErr } = await client.from('surat_terbit').upsert([record], { onConflict: 'pengajuan_id' });
+      if (stErr) throw new Error(`Gagal menyimpan draft ke Supabase: ${stErr.message}`);
+    }
 
     if (existingIdx !== -1) store.surat_terbit[existingIdx] = record;
     else store.surat_terbit.push(record);
-
-    const client = SupabaseManager.getClient();
-    if (client && SupabaseManager.isConfigured()) {
-      try { await client.from('surat_terbit').upsert([record]); } catch (e) {}
-    }
 
     this.saveStore(store);
     return record;
   },
 
   async terbitkanSurat(pengajuanId, suratPayload, namaPetugas = "Petugas Administrasi") {
-    const store = this.getStore();
+    let store = this.getStore();
+    const client = SupabaseManager.getClient();
+    const isSupa = Boolean(client && SupabaseManager.isConfigured());
+    if (isSupa) {
+      store = await this._buildHydratedStoreFromSupabase(client, store);
+      const { data: remoteP } = await client.from('pengajuan_surat').select('*').eq('id', pengajuanId).maybeSingle();
+      if (remoteP && !store.pengajuan_surat.some(x => x.id === remoteP.id)) {
+        store.pengajuan_surat.unshift(remoteP);
+      }
+    }
+
     const pIdx = store.pengajuan_surat.findIndex(p => p.id === pengajuanId);
     if (pIdx === -1) throw new Error("Pengajuan tidak ditemukan.");
 
@@ -1172,7 +1517,7 @@ const db = {
     const suratRecord = {
       id: suratId,
       pengajuan_id: pengajuanId,
-      template_id: suratPayload.template_id || null,
+      template_id: isSupa ? (this.isUuid(suratPayload.template_id) ? suratPayload.template_id : null) : (suratPayload.template_id || null),
       judul_surat: suratPayload.judul_surat || "",
       nomor_surat: suratPayload.nomor_surat,
       tanggal_terbit: suratPayload.tanggal_terbit || now.split('T')[0],
@@ -1182,36 +1527,20 @@ const db = {
       tte_aktif: isNonFisik,
       penandatangan_jabatan: suratPayload.penandatangan_jabatan,
       penandatangan_nama: suratPayload.penandatangan_nama,
-      penandatangan_nip: suratPayload.penandatangan_nip,
+      penandatangan_nip: '',
       status_draft: false,
       created_at: stIdx !== -1 ? store.surat_terbit[stIdx].created_at : now,
       updated_at: now
     };
 
-    if (stIdx !== -1) store.surat_terbit[stIdx] = suratRecord;
-    else store.surat_terbit.push(suratRecord);
-
     const finalStatus = isNonFisik ? 'Terbit Digital' : 'Siap Diambil';
-    store.pengajuan_surat[pIdx].status = finalStatus;
-    store.pengajuan_surat[pIdx].catatan_petugas = isNonFisik
+    const finalCatatan = isNonFisik
       ? "Surat digital resmi telah ditandatangani secara elektronik (TTE Barcode Kepala Desa) dan dapat diunduh melalui menu Dokumen Saya."
       : "Surat fisik telah diterbitkan tanpa TTD digital dan siap diambil untuk tanda tangan basah di kantor desa.";
-    store.pengajuan_surat[pIdx].updated_at = now;
-
     const historyNote = isNonFisik
       ? `Surat resmi bernomor ${suratRecord.nomor_surat} diterbitkan dengan TTE Barcode Kepala Desa.`
       : `Surat fisik bernomor ${suratRecord.nomor_surat} diterbitkan (siap TTD basah di kantor).`;
 
-    store.riwayat_status.push({
-      id: this.generateId("riw"),
-      pengajuan_id: pengajuanId,
-      status: finalStatus,
-      catatan: historyNote,
-      nama_petugas: namaPetugas,
-      created_at: now
-    });
-
-    // Generate kode pengambilan unik jika metode fisik
     let newKode = null;
     if (!isNonFisik) {
       const existingKp = store.kode_pengambilan.find(k => k.surat_terbit_id === suratId);
@@ -1230,19 +1559,37 @@ const db = {
           nama_pengambil: null,
           created_at: now
         };
-        store.kode_pengambilan.push(newKode);
       }
     }
 
-    const client = SupabaseManager.getClient();
-    if (client && SupabaseManager.isConfigured()) {
-      try {
-        await client.from('surat_terbit').upsert([suratRecord]);
-        await client.from('pengajuan_surat').update({ status: finalStatus, catatan_petugas: store.pengajuan_surat[pIdx].catatan_petugas, updated_at: now }).eq('id', pengajuanId);
-        await client.from('riwayat_status').insert([{ pengajuan_id: pengajuanId, status: finalStatus, catatan: historyNote, nama_petugas: namaPetugas }]);
-        if (newKode) await client.from('kode_pengambilan').insert([newKode]);
-      } catch (e) {}
+    if (isSupa) {
+      const { error: stErr } = await client.from('surat_terbit').upsert([suratRecord], { onConflict: 'pengajuan_id' });
+      if (stErr) throw new Error(`Gagal menyimpan surat terbit ke Supabase: ${stErr.message}`);
+      const { error: updErr } = await client.from('pengajuan_surat').update({ status: finalStatus, catatan_petugas: finalCatatan, updated_at: now }).eq('id', pengajuanId);
+      if (updErr) throw new Error(`Gagal memperbarui status pengajuan: ${updErr.message}`);
+      await client.from('riwayat_status').insert([{ pengajuan_id: pengajuanId, status: finalStatus, catatan: historyNote, nama_petugas: namaPetugas }]);
+      if (newKode) {
+        const { error: kpErr } = await client.from('kode_pengambilan').insert([newKode]);
+        if (kpErr) console.warn("Kode pengambilan insert warning:", kpErr.message);
+      }
     }
+
+    if (stIdx !== -1) store.surat_terbit[stIdx] = suratRecord;
+    else store.surat_terbit.push(suratRecord);
+    if (newKode) store.kode_pengambilan.push(newKode);
+
+    store.pengajuan_surat[pIdx].status = finalStatus;
+    store.pengajuan_surat[pIdx].catatan_petugas = finalCatatan;
+    store.pengajuan_surat[pIdx].updated_at = now;
+
+    store.riwayat_status.push({
+      id: this.generateId("riw"),
+      pengajuan_id: pengajuanId,
+      status: finalStatus,
+      catatan: historyNote,
+      nama_petugas: namaPetugas,
+      created_at: now
+    });
 
     const pPub = store.pengajuan_surat[pIdx];
     const pendPub = store.penduduk.find(x => x.id === pPub.penduduk_id) || {};
@@ -1268,12 +1615,20 @@ const db = {
     });
 
     this.saveStore(store);
-    return this.hydratePengajuan(store.pengajuan_surat[pIdx], store);
+    return isSupa ? await this.getPengajuanById(pengajuanId) : this.hydratePengajuan(store.pengajuan_surat[pIdx], store);
   },
 
   async validasiPenyerahanKode(kodeInput, namaPengambil, namaPetugas = "Petugas Administrasi") {
     const cleanCode = (kodeInput || "").trim().toUpperCase();
-    const store = this.getStore();
+    let store = this.getStore();
+    const client = SupabaseManager.getClient();
+    const isSupa = Boolean(client && SupabaseManager.isConfigured());
+    if (isSupa) {
+      store = await this._buildHydratedStoreFromSupabase(client, store);
+      const { data: allP } = await client.from('pengajuan_surat').select('*');
+      if (Array.isArray(allP)) store.pengajuan_surat = this._mergeById(store.pengajuan_surat, allP);
+    }
+
     const kpIdx = store.kode_pengambilan.findIndex(k => k.kode_unik.toUpperCase() === cleanCode);
     if (kpIdx === -1) {
       return { success: false, message: "Kode pengambilan tidak ditemukan." };
@@ -1297,20 +1652,43 @@ const db = {
     }
 
     const now = new Date().toISOString();
+    const finalCatatan = `Surat fisik telah diserahkan kepada ${namaPengambil || "Pemohon"} (${kp.kode_unik}).`;
+    const histNote = `Penyerahan surat fisik tervalidasi dengan kode ${kp.kode_unik} kepada ${namaPengambil || "Pemohon"}.`;
+
+    if (isSupa) {
+      await client.from('kode_pengambilan').update({
+        status_pengambilan: 'sudah_diambil',
+        waktu_diambil: now,
+        nama_petugas_validasi: namaPetugas,
+        nama_pengambil: namaPengambil || "Pemohon"
+      }).eq('id', kp.id);
+      await client.from('pengajuan_surat').update({
+        status: 'Selesai',
+        catatan_petugas: finalCatatan,
+        updated_at: now
+      }).eq('id', store.pengajuan_surat[pIdx].id);
+      await client.from('riwayat_status').insert([{
+        pengajuan_id: store.pengajuan_surat[pIdx].id,
+        status: 'Selesai',
+        catatan: histNote,
+        nama_petugas: namaPetugas
+      }]);
+    }
+
     store.kode_pengambilan[kpIdx].status_pengambilan = 'sudah_diambil';
     store.kode_pengambilan[kpIdx].waktu_diambil = now;
     store.kode_pengambilan[kpIdx].nama_petugas_validasi = namaPetugas;
     store.kode_pengambilan[kpIdx].nama_pengambil = namaPengambil || "Pemohon";
 
     store.pengajuan_surat[pIdx].status = 'Selesai';
-    store.pengajuan_surat[pIdx].catatan_petugas = `Surat fisik telah diserahkan kepada ${namaPengambil || "Pemohon"} (${kp.kode_unik}).`;
+    store.pengajuan_surat[pIdx].catatan_petugas = finalCatatan;
     store.pengajuan_surat[pIdx].updated_at = now;
 
     store.riwayat_status.push({
       id: this.generateId("riw"),
       pengajuan_id: store.pengajuan_surat[pIdx].id,
       status: 'Selesai',
-      catatan: `Penyerahan surat fisik tervalidasi dengan kode ${kp.kode_unik} kepada ${namaPengambil || "Pemohon"}.`,
+      catatan: histNote,
       nama_petugas: namaPetugas,
       created_at: now
     });

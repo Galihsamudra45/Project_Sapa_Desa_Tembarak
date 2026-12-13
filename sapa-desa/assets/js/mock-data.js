@@ -203,14 +203,14 @@ const INITIAL_MOCK_DATA = {
   },
 
   perangkat_desa: [
-    { id: "p-1", nama: "Johan Harmoko", jabatan: "Kepala Desa", nip: "SK Bupati Nganjuk", nomor_telepon: "081234567801", urutan: 1, status_aktif: true, foto_url: "assets/img/kades-johan-harmoko.jpg" },
-    { id: "p-2", nama: "Siti Aminah, S.AP", jabatan: "Sekretaris Desa", nip: "19820415 200801 2 011", nomor_telepon: "081234567802", urutan: 2, status_aktif: true, foto_url: "" },
-    { id: "p-3", nama: "Rina Anggraini, S.Kom", jabatan: "Kasi Pelayanan", nip: "19920311 201604 2 003", nomor_telepon: "081234567803", urutan: 3, status_aktif: true, foto_url: "" },
-    { id: "p-4", nama: "Budi Santoso, S.E", jabatan: "Kaur Keuangan", nip: "19850920 201102 1 007", nomor_telepon: "081234567804", urutan: 4, status_aktif: true, foto_url: "" },
-    { id: "p-5", nama: "Hendra Wijaya, S.Sos", jabatan: "Kasi Pemerintahan", nip: "19871104 201403 1 002", nomor_telepon: "081234567805", urutan: 5, status_aktif: true, foto_url: "" },
-    { id: "p-6", nama: "Nurul Hidayah, S.Pd", jabatan: "Kasi Kesejahteraan", nip: "19900618 201701 2 009", nomor_telepon: "081234567806", urutan: 6, status_aktif: true, foto_url: "" },
-    { id: "p-7", nama: "Agus Pratama", jabatan: "Kaur Tata Usaha & Umum", nip: "19890225 201505 1 001", nomor_telepon: "081234567807", urutan: 7, status_aktif: true, foto_url: "" },
-    { id: "p-8", nama: "Moh. Arifin", jabatan: "Kepala Wilayah / Kamituwo", nip: "19840810 201208 1 005", nomor_telepon: "081234567808", urutan: 8, status_aktif: true, foto_url: "" }
+    { id: "p-1", nama: "Johan Harmoko", jabatan: "Kepala Desa", nip: "", nomor_telepon: "081234567801", urutan: 1, status_aktif: true, foto_url: "assets/img/kades-johan-harmoko.jpg" },
+    { id: "p-2", nama: "Siti Aminah, S.AP", jabatan: "Sekretaris Desa", nip: "", nomor_telepon: "081234567802", urutan: 2, status_aktif: true, foto_url: "" },
+    { id: "p-3", nama: "Rina Anggraini, S.Kom", jabatan: "Kasi Pelayanan", nip: "", nomor_telepon: "081234567803", urutan: 3, status_aktif: true, foto_url: "" },
+    { id: "p-4", nama: "Budi Santoso, S.E", jabatan: "Kaur Keuangan", nip: "", nomor_telepon: "081234567804", urutan: 4, status_aktif: true, foto_url: "" },
+    { id: "p-5", nama: "Hendra Wijaya, S.Sos", jabatan: "Kasi Pemerintahan", nip: "", nomor_telepon: "081234567805", urutan: 5, status_aktif: true, foto_url: "" },
+    { id: "p-6", nama: "Nurul Hidayah, S.Pd", jabatan: "Kasi Kesejahteraan", nip: "", nomor_telepon: "081234567806", urutan: 6, status_aktif: true, foto_url: "" },
+    { id: "p-7", nama: "Agus Pratama", jabatan: "Kaur Tata Usaha & Umum", nip: "", nomor_telepon: "081234567807", urutan: 7, status_aktif: true, foto_url: "" },
+    { id: "p-8", nama: "Moh. Arifin", jabatan: "Kepala Wilayah / Kamituwo", nip: "", nomor_telepon: "081234567808", urutan: 8, status_aktif: true, foto_url: "" }
   ],
 
   users: [

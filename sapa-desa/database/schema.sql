@@ -95,7 +95,7 @@ CREATE TABLE IF NOT EXISTS template_surat (
     konten_template TEXT NOT NULL,
     penandatangan_jabatan VARCHAR(100) DEFAULT 'Sekretaris Desa / Atas Nama Kepala Desa',
     penandatangan_nama VARCHAR(150) DEFAULT 'Siti Aminah, S.AP',
-    penandatangan_nip VARCHAR(50) DEFAULT '19820415 200801 2 011',
+    penandatangan_nip VARCHAR(50) DEFAULT '',
     status_aktif BOOLEAN DEFAULT TRUE,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
