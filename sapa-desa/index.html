@@ -1,0 +1,1016 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SAPA DESA - Portal Resmi Desa Tembarak, Kec. Kertosono, Kab. Nganjuk</title>
+  <meta name="description" content="Pelayanan Mudah, Informasi Terbuka, Desa Tembarak Terhubung. Portal resmi administrasi surat, potensi desa, statistik kependudukan, dan informasi publik Desa Tembarak, Kecamatan Kertosono, Kabupaten Nganjuk.">
+  <link rel="icon" type="image/png" href="assets/img/logo-pemkab-nganjuk.png">
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            primary: '#1C5DDC',
+            darkblue: '#0B2559',
+            lightblue: '#EFF6FF',
+            accent: '#FEB52B',
+            gold: '#FEB52B',
+            surface: '#F8FAFC'
+          },
+          fontFamily: {
+            sans: ['"Plus Jakarta Sans"', 'Inter', 'sans-serif']
+          }
+        }
+      }
+    }
+  </script>
+
+  <!-- Libraries via CDN (Zero-build GitHub Pages compatible) -->
+  <script src="https://cdn.jsdelivr.net/npm/lucide@latest/dist/umd/lucide.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/lenis@1.1.18/dist/lenis.min.js"></script>
+
+  <link rel="stylesheet" href="assets/css/style.css">
+</head>
+<body class="bg-white text-[#1E293B] antialiased">
+
+  <!-- Toast Notification -->
+  <div id="toast-container"></div>
+
+  <!-- ========================================================================= -->
+  <!-- 1. PORTAL PUBLIK (Layout & Style Inspired by jakarta.go.id)               -->
+  <!-- ========================================================================= -->
+  <div id="public-app-view">
+    <!-- +Jakarta Style Sticky Header with Top Multi-Color Bar -->
+    <header class="sticky top-0 z-30 gov-header text-[#111827]">
+      <div class="jkt-color-bar"></div>
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+        <a href="#beranda" data-nav-target="beranda" class="flex items-center gap-3 flex-shrink-0 group">
+          <div id="navbar-logo-slot" class="w-9 h-9 flex items-center justify-center flex-shrink-0">
+            <img src="assets/img/logo-pemkab-nganjuk.png" alt="Logo Kabupaten Nganjuk" class="w-9 h-9 object-contain" />
+          </div>
+          <div>
+            <div class="font-extrabold text-sm sm:text-base tracking-tight uppercase leading-none">
+              <span class="text-[#0B2559]">SAPA</span>
+              <span class="text-[#1C5DDC]">DESA</span>
+            </div>
+            <p class="text-[11px] text-[#64748B] font-semibold tracking-wide mt-0.5">Tembarak</p>
+          </div>
+        </a>
+
+        <!-- Center Info Bar: Suhu & Ramalan Cuaca + Jam Live & Status Pelayanan -->
+        <div class="hidden lg:flex items-center justify-center gap-2.5">
+          <!-- Pill 1: Suhu & Ramalan Cuaca (Hover/Klik) -->
+          <div id="hero-weather-widget" class="hero-popover-trigger relative inline-block">
+            <button type="button" id="hero-weather-btn" onclick="App.toggleHeroPopover('hero-weather-popover')" class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-slate-50 hover:bg-[#EFF6FF] border border-slate-200/90 text-slate-800 text-xs font-semibold transition">
+              <span id="hero-weather-icon-wrap" class="inline-flex items-center text-amber-500"><i data-lucide="cloud-sun" class="w-3.5 h-3.5"></i></span>
+              <span id="hero-weather-temp" class="font-extrabold text-[#1C5DDC]">--°C</span>
+              <span id="hero-weather-summary" class="text-slate-600">Memuat cuaca...</span>
+              <i data-lucide="chevron-down" class="w-3 h-3 text-slate-400"></i>
+            </button>
+
+            <!-- Hover Popover Ramalan Cuaca -->
+            <div id="hero-weather-popover" class="hero-popover absolute left-1/2 -translate-x-1/2 top-full mt-2.5 w-80 bg-white text-slate-800 rounded-2xl shadow-2xl border border-slate-200 p-4 text-left z-50">
+              <div class="flex items-start justify-between gap-2 pb-2.5 border-b border-slate-100">
+                <div>
+                  <p class="text-xs font-extrabold text-[#0B2559]">Cuaca Desa Tembarak</p>
+                  <p class="text-[10px] text-slate-500">Kec. Kertosono, Kab. Nganjuk</p>
+                </div>
+                <span id="hero-weather-source" class="px-2 py-0.5 rounded-full bg-[#EFF6FF] text-[#1C5DDC] text-[10px] font-bold">Live</span>
+              </div>
+              <div class="grid grid-cols-3 gap-2 py-2.5 text-center border-b border-slate-100 text-[11px]">
+                <div class="bg-slate-50 rounded-lg p-1.5">
+                  <span class="block text-[10px] text-slate-400">Terasa</span>
+                  <strong id="hero-weather-feels" class="text-slate-700">--°C</strong>
+                </div>
+                <div class="bg-slate-50 rounded-lg p-1.5">
+                  <span class="block text-[10px] text-slate-400">Lembap</span>
+                  <strong id="hero-weather-humidity" class="text-slate-700">--%</strong>
+                </div>
+                <div class="bg-slate-50 rounded-lg p-1.5">
+                  <span class="block text-[10px] text-slate-400">Angin</span>
+                  <strong id="hero-weather-wind" class="text-slate-700">-- km/j</strong>
+                </div>
+              </div>
+              <div class="pt-2.5 space-y-1.5">
+                <p class="text-[10px] font-bold uppercase tracking-wider text-[#1C5DDC]">Ramalan Cuaca 3 Hari</p>
+                <div id="hero-weather-forecast" class="space-y-1.5 text-xs text-slate-600"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Pill 2: Jam Saat Web Dibuka & Status Pelayanan (Buka / Tutup) -->
+          <div id="hero-service-clock-pill" class="hero-popover-trigger relative inline-block">
+            <button type="button" onclick="App.toggleHeroPopover('hero-clock-popover')" class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-slate-50 hover:bg-[#EFF6FF] border border-slate-200/90 text-slate-800 text-xs font-semibold transition">
+              <span id="hero-service-dot" class="w-2.5 h-2.5 rounded-full bg-amber-400"></span>
+              <span id="hero-service-status-label" class="font-extrabold text-slate-700">Memeriksa...</span>
+              <span class="text-slate-300">•</span>
+              <i data-lucide="clock" class="w-3.5 h-3.5 text-[#1C5DDC]"></i>
+              <span id="hero-live-clock" class="font-mono text-[11px] text-slate-700 font-semibold">--:-- WIB</span>
+            </button>
+
+            <!-- Hover Popover Detail Jam Operasional -->
+            <div id="hero-clock-popover" class="hero-popover absolute left-1/2 -translate-x-1/2 top-full mt-2.5 w-72 bg-white text-slate-800 rounded-2xl shadow-2xl border border-slate-200 p-4 text-left z-50 space-y-2 text-xs">
+              <div class="flex items-center justify-between border-b border-slate-100 pb-2">
+                <span class="font-extrabold text-[#0B2559]">Status Loket Pelayanan</span>
+                <span id="hero-clock-badge-detail" class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700">-</span>
+              </div>
+              <p class="text-[11px] text-slate-600">Dibuka pada: <strong id="hero-opened-at" class="text-[#0B2559]">-</strong></p>
+              <p id="hero-service-detail-msg" class="text-[11px] text-slate-600 leading-relaxed">Jam aktif Balai Desa Tembarak: Senin – Jumat, pukul 08.00 – 15.30 WIB.</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right CTA: Cukup Masuk -->
+        <div class="flex items-center gap-2">
+          <div class="flex items-center gap-2" id="navbar-auth-actions">
+            <button onclick="App.openAuthPage('warga', 'login')" class="px-5 py-2 text-xs font-bold text-white bg-[#1C5DDC] hover:bg-[#0B2559] rounded-full shadow-sm transition">
+              Masuk
+            </button>
+          </div>
+
+          <!-- Mobile Menu Button -->
+          <button id="mobile-menu-btn" aria-label="Buka menu" class="lg:hidden p-2 rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-100">
+            <i data-lucide="menu" class="w-5 h-5"></i>
+          </button>
+        </div>
+      </div>
+
+      <!-- Compact Mobile Info Bar (Cuaca + Jam & Status Pelayanan) -->
+      <div class="lg:hidden border-t border-slate-100 bg-slate-50/90 px-4 py-1.5 flex items-center justify-between gap-2 text-[11px]">
+        <button type="button" onclick="App.toggleHeroPopover('mobile-weather-modal')" class="inline-flex items-center gap-1.5 text-slate-700 font-semibold truncate">
+          <i data-lucide="cloud-sun" class="w-3.5 h-3.5 text-amber-500 flex-shrink-0"></i>
+          <span id="mobile-weather-label" class="truncate">--°C • Tembarak</span>
+        </button>
+        <div class="inline-flex items-center gap-1.5 flex-shrink-0">
+          <span id="mobile-clock-dot" class="w-2 h-2 rounded-full bg-amber-400"></span>
+          <span id="mobile-clock-status-label" class="font-bold text-slate-700">Pelayanan</span>
+          <span class="text-slate-300">•</span>
+          <span id="mobile-clock-time" class="font-mono text-slate-600">--:-- WIB</span>
+        </div>
+      </div>
+
+      <!-- Mobile Drawer -->
+      <div id="mobile-drawer" class="hidden lg:hidden bg-white border-t border-slate-200 px-4 py-4 space-y-1.5 text-slate-700">
+        <button data-nav-target="beranda" class="mobile-nav-link w-full text-left px-3.5 py-2.5 rounded-xl text-sm font-semibold hover:bg-[#EFF6FF] hover:text-[#1C5DDC]">Beranda</button>
+        <button data-nav-target="profil" class="mobile-nav-link w-full text-left px-3.5 py-2.5 rounded-xl text-sm font-semibold hover:bg-[#EFF6FF] hover:text-[#1C5DDC]">Mengenal Desa</button>
+        <button data-nav-target="layanan" class="mobile-nav-link w-full text-left px-3.5 py-2.5 rounded-xl text-sm font-semibold hover:bg-[#EFF6FF] hover:text-[#1C5DDC]">Layanan</button>
+        <button data-nav-target="informasi" class="mobile-nav-link w-full text-left px-3.5 py-2.5 rounded-xl text-sm font-semibold hover:bg-[#EFF6FF] hover:text-[#1C5DDC]">Berita &amp; Agenda</button>
+        <button data-nav-target="potensi" class="mobile-nav-link w-full text-left px-3.5 py-2.5 rounded-xl text-sm font-semibold hover:bg-[#EFF6FF] hover:text-[#1C5DDC]">Jelajahi Potensi &amp; Galeri</button>
+        <button data-nav-target="statistik" class="mobile-nav-link w-full text-left px-3.5 py-2.5 rounded-xl text-sm font-semibold hover:bg-[#EFF6FF] hover:text-[#1C5DDC]">Data Desa</button>
+      </div>
+    </header>
+
+    <!-- MAIN PUBLIC CONTENT -->
+    <main class="min-h-[75vh] bg-white">
+      <!-- =================================================================== -->
+      <!-- PAGE 1: BERANDA (Clean jakarta.go.id Style)                         -->
+      <!-- =================================================================== -->
+      <section id="section-beranda" class="app-section">
+        <!-- Full-Width Banner Hero with Centered Search (jakarta.go.id Style) -->
+        <div class="jkt-hero text-white pt-14 pb-24 sm:pt-20 sm:pb-28 px-4 sm:px-6">
+          <div class="hero-bg-slideshow" aria-hidden="true">
+            <img src="assets/img/hero-sawah.jpg" alt="Pertanian &amp; Sawah Desa" data-label="Pertanian &amp; Sawah Desa" class="hero-bg-slide is-active">
+            <img src="assets/img/hero-peternak.jpg" alt="Peternakan Warga Desa" data-label="Peternakan Warga Desa" class="hero-bg-slide">
+            <img src="assets/img/hero-kantor-desa.jpg" alt="Kantor &amp; Balai Desa" data-label="Kantor &amp; Balai Desa" class="hero-bg-slide">
+            <img src="assets/img/hero-masyarakat.jpg" alt="Gotong Royong Masyarakat" data-label="Gotong Royong Masyarakat" class="hero-bg-slide">
+          </div>
+          <div class="jkt-hero-overlay" aria-hidden="true"></div>
+
+          <div class="max-w-4xl mx-auto relative z-10 text-center space-y-5">
+            <div class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/15 backdrop-blur-md border border-white/25 text-white text-xs font-semibold">
+              <span class="w-2 h-2 rounded-full bg-[#FEB52B]"></span>
+              <span>Portal Resmi Pemerintah</span>
+              <span class="village-name-display font-bold">Desa Tembarak</span>
+            </div>
+
+            <h1 class="text-2xl sm:text-4xl lg:text-[46px] font-extrabold leading-[1.15] tracking-tight">
+              Portal Resmi <span class="highlight-motion-gold village-name-display">Desa Tembarak</span>
+            </h1>
+
+            <p class="text-blue-100 text-xs sm:text-base max-w-2xl mx-auto leading-relaxed">
+              Pelayanan Mudah, Informasi Terbuka, Desa Tembarak Terhubung. Akses surat administrasi digital (TTE), kabar terkini, dan transparansi informasi publik Kecamatan Kertosono, Kabupaten Nganjuk.
+            </p>
+
+            <!-- Centered Prominent Search Bar (White-Blue-Yellow Civic Style) -->
+            <form id="hero-search-form" class="max-w-2xl mx-auto bg-white rounded-2xl p-1.5 sm:p-2 shadow-2xl border border-white/80 flex items-center gap-2">
+              <i data-lucide="search" class="w-4 h-4 sm:w-5 sm:h-5 text-slate-400 ml-2.5 sm:ml-3 flex-shrink-0"></i>
+              <input id="hero-search-input" type="text" placeholder="Apa yang ingin Anda cari di Desa Tembarak?" class="flex-1 min-w-0 px-2 py-2 text-xs sm:text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none bg-transparent">
+              <button type="submit" class="px-4 sm:px-6 py-2.5 bg-[#FEB52B] hover:bg-[#F59E0B] text-[#0B2559] font-extrabold text-xs sm:text-sm rounded-xl transition shadow-sm flex-shrink-0">
+                Cari
+              </button>
+            </form>
+          </div>
+        </div>
+
+        <!-- Floating Quick-Access Menu Dock (White-Blue-Yellow Responsive Grid) -->
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 -mt-12 pb-16 sm:pb-24 relative z-20">
+          <div id="beranda-dock-bar" class="bg-white rounded-2xl shadow-[0_16px_40px_rgba(11,37,89,0.10)] border border-blue-100/90 p-3 sm:p-4 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 sm:gap-3">
+            <button type="button" data-dock-tab="ajukan" onclick="App.toggleBerandaDock('ajukan')" class="beranda-dock-btn group p-3 rounded-xl border border-transparent hover:bg-[#EFF6FF]/60 transition flex flex-col items-center text-center gap-2">
+              <div class="w-11 h-11 rounded-xl bg-[#EFF6FF] text-[#1C5DDC] group-hover:bg-[#1C5DDC] group-hover:text-white group-hover:-translate-y-0.5 flex items-center justify-center transition">
+                <i data-lucide="file-plus-2" class="w-5 h-5"></i>
+              </div>
+              <span class="text-xs font-bold text-[#0B2559] leading-tight">Ajukan Surat</span>
+            </button>
+
+            <button type="button" data-dock-tab="profil" onclick="App.toggleBerandaDock('profil')" class="beranda-dock-btn group p-3 rounded-xl border border-transparent hover:bg-[#EFF6FF]/60 transition flex flex-col items-center text-center gap-2">
+              <div class="w-11 h-11 rounded-xl bg-[#FEF3C7] text-[#B45309] group-hover:bg-[#FEB52B] group-hover:text-[#0B2559] group-hover:-translate-y-0.5 flex items-center justify-center transition">
+                <i data-lucide="landmark" class="w-5 h-5"></i>
+              </div>
+              <span class="text-xs font-bold text-[#0B2559] leading-tight">Profil Desa</span>
+            </button>
+
+            <button type="button" data-dock-tab="berita" onclick="App.toggleBerandaDock('berita')" class="beranda-dock-btn group p-3 rounded-xl border border-transparent hover:bg-[#EFF6FF]/60 transition flex flex-col items-center text-center gap-2">
+              <div class="w-11 h-11 rounded-xl bg-sky-50 text-[#0284C7] group-hover:bg-[#0284C7] group-hover:text-white group-hover:-translate-y-0.5 flex items-center justify-center transition">
+                <i data-lucide="newspaper" class="w-5 h-5"></i>
+              </div>
+              <span class="text-xs font-bold text-[#0B2559] leading-tight">Berita Terkini</span>
+            </button>
+
+            <button type="button" data-dock-tab="agenda" onclick="App.toggleBerandaDock('agenda')" class="beranda-dock-btn group p-3 rounded-xl border border-transparent hover:bg-[#EFF6FF]/60 transition flex flex-col items-center text-center gap-2">
+              <div class="w-11 h-11 rounded-xl bg-[#FFFBEB] text-[#D97706] group-hover:bg-[#FEB52B] group-hover:text-[#0B2559] group-hover:-translate-y-0.5 flex items-center justify-center transition">
+                <i data-lucide="calendar-days" class="w-5 h-5"></i>
+              </div>
+              <span class="text-xs font-bold text-[#0B2559] leading-tight">Agenda Desa</span>
+            </button>
+
+            <button type="button" data-dock-tab="potensi" onclick="App.toggleBerandaDock('potensi')" class="beranda-dock-btn group p-3 rounded-xl border border-transparent hover:bg-[#EFF6FF]/60 transition flex flex-col items-center text-center gap-2">
+              <div class="w-11 h-11 rounded-xl bg-[#DBEAFE] text-[#1C5DDC] group-hover:bg-[#0B2559] group-hover:text-[#FEB52B] group-hover:-translate-y-0.5 flex items-center justify-center transition">
+                <i data-lucide="map-pinned" class="w-5 h-5"></i>
+              </div>
+              <span class="text-xs font-bold text-[#0B2559] leading-tight">Potensi Desa</span>
+            </button>
+
+            <button type="button" data-dock-tab="data" onclick="App.toggleBerandaDock('data')" class="beranda-dock-btn group p-3 rounded-xl border border-transparent hover:bg-[#EFF6FF]/60 transition flex flex-col items-center text-center gap-2">
+              <div class="w-11 h-11 rounded-xl bg-[#FEF9C3] text-[#0B2559] group-hover:bg-[#0B2559] group-hover:text-[#FEB52B] group-hover:-translate-y-0.5 flex items-center justify-center transition">
+                <i data-lucide="bar-chart-3" class="w-5 h-5"></i>
+              </div>
+              <span class="text-xs font-bold text-[#0B2559] leading-tight">Data Desa</span>
+            </button>
+          </div>
+
+          <!-- Inline Expandable Content Container Directly Below Dock Buttons -->
+          <div id="beranda-dock-panel" class="hidden mt-5"></div>
+        </div>
+      </section>
+
+      <!-- =================================================================== -->
+      <!-- PAGE 2: KATALOG PELAYANAN                                           -->
+      <!-- =================================================================== -->
+      <section id="section-layanan" class="app-section hidden">
+        <div class="page-header-band py-8 sm:py-10 px-4 sm:px-6">
+          <div class="max-w-7xl mx-auto flex flex-wrap items-end justify-between gap-4">
+            <div>
+              <div class="text-xs font-medium text-slate-500 mb-2 flex items-center gap-1.5">
+                <button data-nav-target="beranda" class="hover:text-[#1C5DDC]">Beranda</button>
+                <span>/</span>
+                <span class="text-[#1C5DDC] font-semibold">Layanan Publik</span>
+              </div>
+              <h1 class="text-2xl sm:text-3xl font-extrabold text-[#111827] jkt-heading-accent">Katalog Pelayanan Administrasi</h1>
+              <p class="text-xs sm:text-sm text-slate-500 mt-3">Pilih jenis surat untuk melihat rincian persyaratan, estimasi waktu, atau mengajukan secara daring.</p>
+            </div>
+            <div class="relative w-full sm:w-80">
+              <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
+              <input id="search-layanan-input" type="text" placeholder="Cari jenis surat..." class="w-full pl-10 pr-4 py-2.5 text-sm bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-[#1C5DDC] focus:ring-2 focus:ring-blue-500/10">
+            </div>
+          </div>
+        </div>
+
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 py-8 space-y-8">
+          <div id="layanan-kategori-filters" class="flex flex-wrap gap-2"></div>
+          <div id="layanan-catalog-grid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5"></div>
+
+          <!-- Panduan Layanan TTE & Fisik -->
+          <div class="pt-4 border-t border-slate-100">
+            <h2 class="text-base font-extrabold text-[#111827] mb-4">Panduan Penerbitan Surat (TTE &amp; Pengambilan Fisik)</h2>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div class="gov-card p-5 flex items-start gap-3.5 bg-[#EFF6FF]/40 border-blue-100">
+                <div class="w-10 h-10 rounded-xl bg-[#1C5DDC] text-white flex items-center justify-center flex-shrink-0">
+                  <i data-lucide="qr-code" class="w-5 h-5"></i>
+                </div>
+                <div class="space-y-1">
+                  <h3 class="font-bold text-sm text-[#0B2559]">Surat Nonfisik (PDF + TTE Kepala Desa)</h3>
+                  <p class="text-xs text-slate-600 leading-relaxed">Surat diproses dengan Kop Resmi dan dibubuhi QR Tanda Tangan Elektronik (TTE) Kepala Desa. Warga dapat mengunduh PDF langsung dari menu <strong>Dokumen Saya</strong>.</p>
+                </div>
+              </div>
+              <div class="gov-card p-5 flex items-start gap-3.5 bg-[#FFFBEB]/60 border-amber-200/80">
+                <div class="w-10 h-10 rounded-xl bg-[#FEB52B] text-[#0B2559] flex items-center justify-center flex-shrink-0">
+                  <i data-lucide="stamp" class="w-5 h-5"></i>
+                </div>
+                <div class="space-y-1">
+                  <h3 class="font-bold text-sm text-[#111827]">Surat Fisik (TTD Basah di Balai Desa)</h3>
+                  <p class="text-xs text-slate-600 leading-relaxed">Surat dicetak oleh petugas untuk ditandatangani langsung (TTD basah &amp; stempel desa). Tunjukkan <strong>Kode Pengambilan Unik</strong> saat mengambil berkas di loket kantor desa.</p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- =================================================================== -->
+      <!-- PAGE 3: DETAIL PELAYANAN                                            -->
+      <!-- =================================================================== -->
+      <section id="section-detail-layanan" class="app-section hidden max-w-5xl mx-auto px-4 sm:px-6 py-10">
+        <button data-nav-target="layanan" class="mb-5 inline-flex items-center gap-1.5 text-sm font-semibold text-[#1C5DDC] hover:underline">
+          <i data-lucide="arrow-left" class="w-4 h-4"></i> Kembali ke Katalog Pelayanan
+        </button>
+        <div id="detail-layanan-container" class="gov-card p-6 sm:p-8"></div>
+      </section>
+
+      <!-- =================================================================== -->
+      <!-- PAGE 4: BERITA, PENGUMUMAN & AGENDA                                 -->
+      <!-- =================================================================== -->
+      <section id="section-informasi" class="app-section hidden">
+        <div class="page-header-band py-8 sm:py-10 px-4 sm:px-6">
+          <div class="max-w-7xl mx-auto flex flex-wrap items-end justify-between gap-4">
+            <div>
+              <div class="text-xs font-medium text-slate-500 mb-2 flex items-center gap-1.5">
+                <button data-nav-target="beranda" class="hover:text-[#1C5DDC]">Beranda</button>
+                <span>/</span>
+                <span class="text-[#1C5DDC] font-semibold">Berita &amp; Agenda</span>
+              </div>
+              <h1 class="text-2xl sm:text-3xl font-extrabold text-[#111827] jkt-heading-accent">Berita, Pengumuman &amp; Agenda</h1>
+              <p class="text-xs sm:text-sm text-slate-500 mt-3">Ikuti perkembangan terbaru, pengumuman layanan, dan jadwal agenda resmi pemerintah desa.</p>
+            </div>
+            <div class="flex gap-1.5 bg-white p-1.5 rounded-xl border border-slate-200 shadow-xs">
+              <button onclick="App.switchInfoTab('berita')" id="info-tab-berita" class="info-tab-btn px-4 py-2 rounded-lg text-xs font-bold bg-[#1C5DDC] text-white transition">Berita</button>
+              <button onclick="App.switchInfoTab('pengumuman')" id="info-tab-pengumuman" class="info-tab-btn px-4 py-2 rounded-lg text-xs font-bold text-[#64748B] hover:text-[#1C5DDC] transition">Pengumuman</button>
+              <button onclick="App.switchInfoTab('agenda')" id="info-tab-agenda" class="info-tab-btn px-4 py-2 rounded-lg text-xs font-bold text-[#64748B] hover:text-[#1C5DDC] transition">Agenda</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 py-8">
+          <div id="info-panel-berita" class="space-y-6">
+            <div class="flex flex-wrap gap-2" id="berita-kategori-filters"></div>
+            <div id="berita-list-grid" class="grid grid-cols-1 md:grid-cols-3 gap-6"></div>
+          </div>
+
+          <div id="info-panel-pengumuman" class="hidden space-y-4"></div>
+
+          <div id="info-panel-agenda" class="hidden">
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+              <div id="agenda-calendar" class="lg:col-span-5 gov-card p-6"></div>
+              <div class="lg:col-span-7 gov-card p-6 space-y-4">
+                <div class="flex flex-wrap items-center justify-between gap-3 pb-3.5 border-b border-slate-100">
+                  <div>
+                    <h3 class="font-bold text-base text-[#111827]">Daftar Agenda Terjadwal</h3>
+                    <p id="agenda-date-label" class="text-xs text-[#64748B]">Menampilkan seluruh agenda terjadwal</p>
+                  </div>
+                  <div class="flex items-center gap-1.5 text-xs" id="agenda-filters">
+                    <button type="button" data-agenda-filter="all" class="px-3 py-1.5 rounded-lg font-bold bg-[#1C5DDC] text-white">Semua</button>
+                    <button type="button" data-agenda-filter="week" class="px-3 py-1.5 rounded-lg font-semibold bg-slate-100 text-slate-600 hover:bg-slate-200">Minggu Ini</button>
+                    <button type="button" data-agenda-filter="month" class="px-3 py-1.5 rounded-lg font-semibold bg-slate-100 text-slate-600 hover:bg-slate-200">Bulan Ini</button>
+                  </div>
+                </div>
+                <div id="agenda-list" class="space-y-3"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- =================================================================== -->
+      <!-- PAGE 5: JELAJAHI POTENSI & GALERI DESA                              -->
+      <!-- =================================================================== -->
+      <section id="section-potensi" class="app-section hidden">
+        <div class="page-header-band py-8 sm:py-10 px-4 sm:px-6">
+          <div class="max-w-7xl mx-auto flex flex-wrap items-end justify-between gap-4">
+            <div>
+              <div class="text-xs font-medium text-slate-500 mb-2 flex items-center gap-1.5">
+                <button data-nav-target="beranda" class="hover:text-[#1C5DDC]">Beranda</button>
+                <span>/</span>
+                <span class="text-[#1C5DDC] font-semibold">Jelajahi Desa</span>
+              </div>
+              <h1 class="text-2xl sm:text-3xl font-extrabold text-[#111827] jkt-heading-accent">Potensi Unggulan &amp; Galeri Desa</h1>
+              <p class="text-xs sm:text-sm text-slate-500 mt-3">Eksplorasi sentra pengrajin tempe, keripik tempe, perdagangan, peternakan kambing &amp; sapi, stadion, kolam renang, hingga pendidikan &amp; kesehatan desa.</p>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <button type="button" onclick="App.openVideoProfilModal()" class="px-3.5 py-2 rounded-xl bg-[#0B2559] hover:bg-[#1C5DDC] text-white text-xs font-bold transition inline-flex items-center gap-1.5 shadow-xs">
+                <i data-lucide="play" class="w-3.5 h-3.5 text-[#FEB52B]"></i> Tonton Video Profil
+              </button>
+              <div class="flex gap-1.5 bg-white p-1.5 rounded-xl border border-slate-200 shadow-xs">
+                <button onclick="App.switchPotensiTab('potensi')" id="potensi-tab-potensi" class="potensi-tab-btn px-4 py-2 rounded-lg text-xs font-bold bg-[#1C5DDC] text-white transition">Potensi Unggulan</button>
+                <button onclick="App.switchPotensiTab('galeri')" id="potensi-tab-galeri" class="potensi-tab-btn px-4 py-2 rounded-lg text-xs font-bold text-[#64748B] hover:text-[#1C5DDC] transition">Galeri Dokumentasi</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 py-8">
+          <div id="potensi-panel-potensi" class="space-y-6">
+            <div id="page-potensi-map-wrap"></div>
+            <div id="potensi-kategori-filters" class="flex flex-wrap gap-2"></div>
+            <div id="potensi-list-grid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6"></div>
+          </div>
+          <div id="potensi-panel-galeri" class="hidden space-y-6">
+            <div id="galeri-kategori-filters" class="flex flex-wrap gap-2"></div>
+            <div id="galeri-list-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- =================================================================== -->
+      <!-- PAGE 6: DATA & STATISTIK DESA                                       -->
+      <!-- =================================================================== -->
+      <section id="section-statistik" class="app-section hidden">
+        <div class="page-header-band py-8 sm:py-10 px-4 sm:px-6">
+          <div class="max-w-7xl mx-auto flex flex-wrap items-end justify-between gap-4">
+            <div>
+              <div class="text-xs font-medium text-slate-500 mb-2 flex items-center gap-1.5">
+                <button data-nav-target="beranda" class="hover:text-[#1C5DDC]">Beranda</button>
+                <span>/</span>
+                <span class="text-[#1C5DDC] font-semibold">Data Desa</span>
+              </div>
+              <h1 class="text-2xl sm:text-3xl font-extrabold text-[#111827] jkt-heading-accent">Statistik Kependudukan Desa</h1>
+              <p class="text-xs sm:text-sm text-slate-500 mt-3">Ringkasan demografi penduduk berdasarkan jenis kelamin, pendidikan, pekerjaan, dan sebaran dusun.</p>
+            </div>
+            <span class="px-3.5 py-1.5 bg-[#EFF6FF] border border-blue-200 text-[#0B2559] text-xs font-semibold rounded-full">
+              Data Resmi Kependudukan Desa Tembarak
+            </span>
+          </div>
+        </div>
+
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 py-8 space-y-8">
+          <div id="page-statistik-map-wrap"></div>
+          <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+            <div class="gov-card p-5"><p class="text-xs text-[#64748B]">Jumlah Penduduk</p><p id="stat-total-penduduk" class="text-2xl font-extrabold text-[#0B2559] mt-1">-</p></div>
+            <div class="gov-card p-5"><p class="text-xs text-[#64748B]">Kepala Keluarga</p><p id="stat-total-kk" class="text-2xl font-extrabold text-[#1C5DDC] mt-1">-</p></div>
+            <div class="gov-card p-5"><p class="text-xs text-[#64748B]">Laki-laki</p><p id="stat-laki" class="text-2xl font-extrabold text-[#111827] mt-1">-</p></div>
+            <div class="gov-card p-5"><p class="text-xs text-[#64748B]">Perempuan</p><p id="stat-perempuan" class="text-2xl font-extrabold text-[#111827] mt-1">-</p></div>
+          </div>
+
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <div class="gov-card p-6"><h3 class="font-bold text-sm text-[#111827] mb-4">Rasio Jenis Kelamin</h3><div class="h-64"><canvas id="chart-gender"></canvas></div></div>
+            <div class="gov-card p-6"><h3 class="font-bold text-sm text-[#111827] mb-4">Tingkat Pendidikan</h3><div class="h-64"><canvas id="chart-education"></canvas></div></div>
+            <div class="gov-card p-6"><h3 class="font-bold text-sm text-[#111827] mb-4">Mata Pencaharian / Pekerjaan</h3><div class="h-64"><canvas id="chart-jobs"></canvas></div></div>
+            <div class="gov-card p-6"><h3 class="font-bold text-sm text-[#111827] mb-4">Sebaran Penduduk per Dusun</h3><div class="h-64"><canvas id="chart-dusun"></canvas></div></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- =================================================================== -->
+      <!-- PAGE 7: MENGENAL DESA (PROFIL PEMERINTAHAN)                         -->
+      <!-- =================================================================== -->
+      <section id="section-profil" class="app-section hidden">
+        <div class="page-header-band py-8 sm:py-10 px-4 sm:px-6">
+          <div class="max-w-7xl mx-auto">
+            <div class="text-xs font-medium text-slate-500 mb-2 flex items-center gap-1.5">
+              <button data-nav-target="beranda" class="hover:text-[#1C5DDC]">Beranda</button>
+              <span>/</span>
+              <span class="text-[#1C5DDC] font-semibold">Mengenal Desa</span>
+            </div>
+            <h1 class="text-2xl sm:text-3xl font-extrabold text-[#111827] jkt-heading-accent village-name-display">Desa Tembarak</h1>
+            <p class="text-slate-500 text-xs sm:text-sm mt-3 max-w-3xl" id="profil-tagline-text"></p>
+          </div>
+        </div>
+
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 py-8 space-y-8">
+          <!-- Sambutan Kepala Desa -->
+          <div class="gov-card p-6 sm:p-8 bg-white">
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
+              <div class="lg:col-span-3 flex flex-col items-center text-center gap-3">
+                <div id="profil-kades-initials" class="hidden w-24 h-24 rounded-2xl bg-gradient-to-br from-[#0B2559] to-[#1C5DDC] text-white flex items-center justify-center font-extrabold text-2xl tracking-wider shadow-sm border border-blue-200/30">JH</div>
+                <img id="profil-kades-foto" src="assets/img/kades-johan-harmoko.jpg" alt="Kepala Desa Johan Harmoko" class="w-28 h-36 rounded-2xl object-cover object-top shadow-sm border-2 border-[#1C5DDC]/20 bg-[#0B2559]">
+                <div>
+                  <span class="px-2.5 py-0.5 rounded-full bg-[#EFF6FF] text-[#1C5DDC] text-[11px] font-bold">Kepala Desa</span>
+                  <h2 id="profil-kades-nama" class="font-extrabold text-base text-[#111827] mt-1.5">Johan Harmoko</h2>
+                  <p class="text-xs text-[#64748B] village-name-display">Desa Tembarak</p>
+                </div>
+              </div>
+              <div class="lg:col-span-9 space-y-3">
+                <span class="text-xs font-bold uppercase tracking-wider text-[#1C5DDC]">Sambutan Kepala Desa</span>
+                <blockquote id="profil-kades-sambutan" class="text-sm text-slate-600 leading-relaxed italic border-l-4 border-[#FEB52B] pl-4"></blockquote>
+              </div>
+            </div>
+          </div>
+
+          <!-- Video Profil Resmi Desa -->
+          <div id="profil-video-section" class="gov-card p-6 sm:p-8 bg-white">
+            <div class="flex flex-wrap items-center justify-between gap-3 mb-5">
+              <div>
+                <span class="text-xs font-bold uppercase tracking-wider text-[#D97706]">Dokumentasi Resmi Pemerintah Desa</span>
+                <h2 id="profil-video-judul" class="text-lg sm:text-xl font-extrabold text-[#0B2559] mt-0.5">Profil Desa Tembarak - Kecamatan Kertosono - Kabupaten Nganjuk</h2>
+                <p class="text-xs text-slate-500 mt-0.5">Sumber: <span id="profil-video-sumber" class="font-semibold text-slate-700">BINA PEMDES KAB. NGANJUK</span></p>
+              </div>
+              <a id="profil-video-link" href="https://www.youtube.com/watch?v=QKRMfvjttvw" target="_blank" rel="noopener noreferrer" class="px-4 py-2 rounded-xl bg-[#0B2559] hover:bg-[#1C5DDC] text-[#FEB52B] hover:text-white text-xs font-bold transition inline-flex items-center gap-1.5 shadow-sm">
+                <i data-lucide="external-link" class="w-3.5 h-3.5"></i> Buka di YouTube
+              </a>
+            </div>
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+              <div class="lg:col-span-7">
+                <div id="profil-video-player-wrap" class="relative w-full aspect-video rounded-2xl overflow-hidden bg-slate-900 border border-slate-200 shadow-sm">
+                  <a href="https://www.youtube.com/watch?v=QKRMfvjttvw" target="_blank" rel="noopener noreferrer" class="group relative flex w-full h-full items-center justify-center">
+                    <img src="assets/img/tembarak-tk.jpg" alt="Video Profil Desa Tembarak" class="absolute inset-0 w-full h-full object-cover opacity-80 group-hover:scale-105 transition duration-500">
+                    <div class="absolute inset-0 bg-slate-950/45"></div>
+                    <span class="relative z-10 inline-flex items-center gap-2.5 px-5 py-3 rounded-2xl bg-[#FEB52B] group-hover:bg-amber-300 text-[#0B2559] text-xs sm:text-sm font-extrabold shadow-xl transition">
+                      <i data-lucide="play" class="w-4 h-4 fill-current"></i> Tonton Video Profil di YouTube
+                    </span>
+                  </a>
+                </div>
+                <p id="profil-video-note" class="text-[11px] text-slate-500 mt-2">Jika pemutar sematan terhalang browser lokal, klik tombol <strong>Buka di YouTube</strong> di kanan atas.</p>
+              </div>
+              <div class="lg:col-span-5 bg-[#F8FAFC] rounded-2xl p-5 border border-slate-200/80 space-y-3">
+                <h3 class="font-bold text-sm text-[#0B2559] flex items-center gap-2">
+                  <i data-lucide="video" class="w-4 h-4 text-[#1C5DDC]"></i> Poin Utama dalam Video Profil
+                </h3>
+                <ul id="profil-video-highlights" class="space-y-2 text-xs text-slate-600 leading-relaxed"></ul>
+                <div class="pt-3 border-t border-slate-200 flex flex-wrap gap-2">
+                  <button type="button" data-nav-target="potensi" class="px-3.5 py-2 rounded-xl bg-[#1C5DDC] hover:bg-[#0B2559] text-white text-xs font-bold transition inline-flex items-center gap-1.5">
+                    Lihat Potensi Unggulan <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i>
+                  </button>
+                  <button type="button" data-nav-target="statistik" class="px-3.5 py-2 rounded-xl bg-white border border-slate-200 hover:border-[#1C5DDC] text-[#0B2559] text-xs font-bold transition">
+                    Statistik Desa
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            <div class="lg:col-span-2 gov-card p-6 space-y-4">
+              <h2 class="text-lg font-bold text-[#0B2559] flex items-center gap-2">
+                <i data-lucide="book-open" class="w-5 h-5 text-[#1C5DDC]"></i> Sejarah Singkat Desa
+              </h2>
+              <p id="profil-sejarah-text" class="text-sm text-[#64748B] leading-relaxed"></p>
+              <div class="pt-4 border-t border-slate-100">
+                <h3 class="text-base font-bold text-[#0B2559] mb-2">Visi</h3>
+                <p id="profil-visi-text" class="text-sm font-medium text-[#1E293B] bg-[#EFF6FF] p-4 rounded-xl border border-blue-100"></p>
+              </div>
+              <div>
+                <h3 class="text-base font-bold text-[#0B2559] mb-2">Misi</h3>
+                <ul id="profil-misi-list" class="space-y-2 text-sm text-[#64748B]"></ul>
+              </div>
+            </div>
+
+            <div class="gov-card p-6 space-y-4">
+              <h2 class="text-lg font-bold text-[#0B2559] flex items-center gap-2">
+                <i data-lucide="map-pin" class="w-5 h-5 text-[#FEB52B]"></i> Lokasi Kantor Desa
+              </h2>
+              <div class="space-y-2 text-sm text-[#64748B]">
+                <p><strong class="text-[#111827]">Alamat:</strong> <span id="kontak-alamat-text"></span></p>
+                <p><strong class="text-[#111827]">Jam Operasional:</strong> <span id="kontak-jam-text"></span></p>
+                <p><strong class="text-[#111827]">Telepon:</strong> <span id="kontak-telepon-text"></span></p>
+                <p><strong class="text-[#111827]">Email:</strong> <span id="kontak-email-text"></span></p>
+              </div>
+              <div class="rounded-xl overflow-hidden border border-slate-200 h-56">
+                <iframe id="kontak-maps-iframe" class="w-full h-full border-0" loading="lazy"></iframe>
+              </div>
+            </div>
+          </div>
+
+          <div>
+            <h2 class="text-xl font-extrabold text-[#111827] mb-4">Data Geografis &amp; Batas Wilayah</h2>
+            <div class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3">
+              <div class="gov-card p-4"><p class="text-[11px] text-[#64748B]">Luas Wilayah</p><p id="profil-luas-text" class="font-bold text-sm text-[#0B2559] mt-0.5">-</p></div>
+              <div class="gov-card p-4"><p class="text-[11px] text-[#64748B]">Ketinggian</p><p id="profil-tinggi-text" class="font-bold text-sm text-[#0B2559] mt-0.5">-</p></div>
+              <div class="gov-card p-4"><p class="text-[11px] text-[#64748B]">Wilayah RT / RW</p><p id="profil-dusun-text" class="font-bold text-sm text-[#0B2559] mt-0.5">-</p></div>
+              <div class="gov-card p-4"><p class="text-[11px] text-[#64748B]">Batas Utara</p><p id="profil-utara-text" class="font-bold text-xs text-[#111827] mt-0.5">-</p></div>
+              <div class="gov-card p-4"><p class="text-[11px] text-[#64748B]">Batas Selatan</p><p id="profil-selatan-text" class="font-bold text-xs text-[#111827] mt-0.5">-</p></div>
+              <div class="gov-card p-4"><p class="text-[11px] text-[#64748B]">Batas Timur</p><p id="profil-timur-text" class="font-bold text-xs text-[#111827] mt-0.5">-</p></div>
+              <div class="gov-card p-4"><p class="text-[11px] text-[#64748B]">Batas Barat</p><p id="profil-barat-text" class="font-bold text-xs text-[#111827] mt-0.5">-</p></div>
+            </div>
+          </div>
+
+          <div>
+            <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+              <h2 class="text-xl font-extrabold text-[#111827]">Struktur Organisasi &amp; Perangkat Desa</h2>
+              <button data-nav-target="potensi" class="btn-lihat-semua">
+                Jelajahi Potensi &amp; Galeri <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i>
+              </button>
+            </div>
+            <div id="perangkat-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- =================================================================== -->
+      <!-- PAGE 8: LOGIN TERPADU & DAFTAR AKUN (White-Blue-Yellow Civic Auth)  -->
+      <!-- =================================================================== -->
+      <section id="section-auth" class="app-section hidden max-w-5xl mx-auto px-4 sm:px-6 py-8 sm:py-12">
+        <div class="mb-5 flex items-center justify-between gap-2">
+          <button type="button" data-nav-target="beranda" class="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[#EFF6FF] hover:bg-blue-100 text-xs font-bold text-[#0B2559] border border-blue-200/70 transition">
+            <i data-lucide="arrow-left" class="w-3.5 h-3.5"></i> Kembali ke Beranda
+          </button>
+          <span class="hidden sm:inline-flex items-center gap-2 text-[11px] font-semibold text-slate-600">
+            <span class="w-2 h-2 rounded-full bg-[#FEB52B]"></span> Layanan Administrasi Resmi Desa Tembarak
+          </span>
+        </div>
+
+        <div class="motion-activity rounded-3xl overflow-hidden bg-white shadow-[0_24px_60px_rgba(11,37,89,0.10)] border border-blue-100 grid grid-cols-1 lg:grid-cols-12">
+          <!-- Left Visual Brand Panel -->
+          <div class="lg:col-span-5 relative bg-gradient-to-br from-[#0B2559] via-[#103274] to-[#1C5DDC] text-white flex flex-col justify-between overflow-hidden">
+            <div class="jkt-color-bar relative z-10"></div>
+            <img src="assets/img/hero-sawah.jpg" alt="" aria-hidden="true" class="absolute inset-0 w-full h-full object-cover opacity-15 mix-blend-luminosity pointer-events-none">
+
+            <div class="relative z-10 p-6 sm:p-8 space-y-6 flex-1 flex flex-col justify-between">
+              <div class="space-y-5">
+                <div class="inline-flex items-center gap-3 px-3.5 py-2 rounded-2xl bg-white/10 backdrop-blur-md border border-white/15">
+                  <img src="assets/img/logo-pemkab-nganjuk.png" alt="Logo Pemkab Nganjuk" class="w-9 h-9 object-contain flex-shrink-0">
+                  <div>
+                    <div class="text-[11px] font-extrabold uppercase tracking-wider text-white">Pemerintah Kab. Nganjuk</div>
+                    <div class="text-[11px] font-medium text-blue-200 village-name-display">Desa Tembarak • Kec. Kertosono</div>
+                  </div>
+                </div>
+
+                <div class="space-y-2">
+                  <span class="inline-block px-2.5 py-0.5 rounded-full bg-[#FEB52B] text-[#0B2559] text-[10px] font-extrabold uppercase tracking-wider">Portal SAPA DESA</span>
+                  <h2 class="text-2xl sm:text-[26px] font-extrabold leading-tight">
+                    Satu Akses untuk <span class="highlight-motion-gold">Warga &amp; Petugas</span>
+                  </h2>
+                  <p class="text-xs text-blue-100/90 leading-relaxed">Masuk menggunakan akun Anda untuk mengakses dashboard pelayanan surat digital TTE, verifikasi berkas, atau laporan warga.</p>
+                </div>
+
+                <div class="space-y-3 pt-2 hidden sm:block">
+                  <div class="flex items-start gap-3">
+                    <div class="w-8 h-8 rounded-xl bg-white/12 flex items-center justify-center flex-shrink-0 border border-white/15">
+                      <i data-lucide="file-check-2" class="w-4 h-4 text-[#FEB52B]"></i>
+                    </div>
+                    <div class="text-xs">
+                      <p class="font-bold text-white">Surat Digital TTE &amp; Pengambilan Fisik</p>
+                      <p class="text-blue-200 text-[11px]">Unduh PDF bertanda tangan QR atau ambil fisik dengan kode unik.</p>
+                    </div>
+                  </div>
+                  <div class="flex items-start gap-3">
+                    <div class="w-8 h-8 rounded-xl bg-white/12 flex items-center justify-center flex-shrink-0 border border-white/15">
+                      <i data-lucide="activity" class="w-4 h-4 text-[#FEB52B]"></i>
+                    </div>
+                    <div class="text-xs">
+                      <p class="font-bold text-white">Pelacakan Transparan 10 Tahap</p>
+                      <p class="text-blue-200 text-[11px]">Pantau progres berkas dan unggah perbaikan langsung dari portal.</p>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="pt-4 border-t border-white/15 text-[11px] text-blue-200 flex items-center justify-between gap-2">
+                <span>Balai Desa Tembarak • 64315</span>
+                <span class="font-semibold text-[#FEB52B]">Senin–Jumat 08.00–15.30</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Right Clean Unified Auth Panel -->
+          <div class="lg:col-span-7 p-6 sm:p-8 lg:p-10 bg-white flex flex-col justify-center">
+            <!-- Form Login Terpadu (Warga & Petugas dibedakan otomatis dari Email & Kata Sandi) -->
+            <form id="form-login-unified" class="space-y-5 motion-activity">
+              <div>
+                <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#EFF6FF] text-[#1C5DDC] text-[10px] font-extrabold uppercase tracking-wider">Autentikasi Terpadu</span>
+                <h2 class="text-xl sm:text-2xl font-extrabold text-[#0B2559] mt-2">
+                  Masuk ke <span class="highlight-motion-blue highlight-underline">SAPA DESA</span>
+                </h2>
+                <p class="text-xs text-slate-500 mt-1.5">Masukkan Email dan Kata Sandi akun Warga maupun Petugas Desa untuk langsung masuk ke dashboard Anda.</p>
+              </div>
+
+              <div>
+                <label class="block text-xs font-bold text-[#0B2559] mb-1.5">Alamat Email</label>
+                <div class="relative">
+                  <i data-lucide="mail" class="w-4 h-4 text-[#1C5DDC] absolute left-3.5 top-1/2 -translate-y-1/2"></i>
+                  <input id="login-email" type="email" required placeholder="nama@email.com" class="w-full pl-10 pr-4 py-2.5 text-sm bg-slate-50/70 border border-slate-200 rounded-xl">
+                </div>
+              </div>
+
+              <div>
+                <label class="block text-xs font-bold text-[#0B2559] mb-1.5">Kata Sandi</label>
+                <div class="relative">
+                  <i data-lucide="lock" class="w-4 h-4 text-[#1C5DDC] absolute left-3.5 top-1/2 -translate-y-1/2"></i>
+                  <input id="login-password" type="password" required placeholder="Masukkan kata sandi" class="w-full pl-10 pr-11 py-2.5 text-sm bg-slate-50/70 border border-slate-200 rounded-xl">
+                  <button type="button" onclick="App.togglePasswordVisibility('login-password', this)" aria-label="Tampilkan sandi" class="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-[#1C5DDC]">
+                    <i data-lucide="eye" class="w-4 h-4"></i>
+                  </button>
+                </div>
+              </div>
+
+              <button type="submit" class="w-full py-3 bg-[#0B2559] hover:bg-[#1C5DDC] text-white font-extrabold text-sm rounded-xl shadow-md shadow-blue-900/15 transition inline-flex items-center justify-center gap-2">
+                <span>Masuk</span>
+                <i data-lucide="arrow-right" class="w-4 h-4 text-[#FEB52B]"></i>
+              </button>
+
+              <div class="text-center pt-1">
+                <button type="button" onclick="App.switchAuthTab('register')" class="text-xs font-bold text-[#1C5DDC] hover:text-[#0B2559] hover:underline transition">
+                  Belum memiliki akun? Daftar Akun
+                </button>
+              </div>
+            </form>
+
+            <!-- Form Register Warga (Hanya muncul saat tombol Belum memiliki akun? diklik) -->
+            <form id="form-register-warga" class="space-y-4 hidden motion-activity">
+              <div>
+                <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#FEF3C7] text-[#0B2559] text-[10px] font-extrabold uppercase tracking-wider">Pendaftaran Warga Desa</span>
+                <h2 class="text-xl sm:text-2xl font-extrabold text-[#0B2559] mt-2">Buat Akun Warga Baru</h2>
+                <p class="text-xs text-slate-500 mt-1">Lengkapi data kependudukan sesuai KTP/KK Desa Tembarak.</p>
+              </div>
+
+              <div class="p-4 rounded-2xl bg-[#EFF6FF]/60 border border-blue-100 space-y-3">
+                <p class="text-[11px] font-extrabold uppercase tracking-wider text-[#1C5DDC]">1. Identitas Kependudukan</p>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                  <div><label class="block font-bold text-slate-700 mb-1">Nama Lengkap *</label><input id="reg-nama" type="text" required placeholder="Sesuai KTP" class="w-full px-3.5 py-2 text-sm bg-white border border-slate-200 rounded-xl"></div>
+                  <div><label class="block font-bold text-slate-700 mb-1">No. Telepon / WA *</label><input id="reg-telp" type="text" required placeholder="08xxxxxxxxxx" class="w-full px-3.5 py-2 text-sm bg-white border border-slate-200 rounded-xl"></div>
+                  <div><label class="block font-bold text-slate-700 mb-1">NIK (16 Digit) *</label><input id="reg-nik" type="text" maxlength="16" required placeholder="3518xxxxxxxxxxxx" class="w-full px-3.5 py-2 text-sm bg-white border border-slate-200 rounded-xl font-mono"></div>
+                  <div><label class="block font-bold text-slate-700 mb-1">No. KK (16 Digit) *</label><input id="reg-kk" type="text" maxlength="16" required placeholder="3518xxxxxxxxxxxx" class="w-full px-3.5 py-2 text-sm bg-white border border-slate-200 rounded-xl font-mono"></div>
+                  <div><label class="block font-bold text-slate-700 mb-1">Tempat Lahir *</label><input id="reg-tpt-lahir" type="text" required placeholder="Nganjuk" class="w-full px-3.5 py-2 text-sm bg-white border border-slate-200 rounded-xl"></div>
+                  <div><label class="block font-bold text-slate-700 mb-1">Tanggal Lahir *</label><input id="reg-tgl-lahir" type="date" required class="w-full px-3.5 py-2 text-sm bg-white border border-slate-200 rounded-xl"></div>
+                  <div>
+                    <label class="block font-bold text-slate-700 mb-1">Jenis Kelamin *</label>
+                    <select id="reg-jk" class="w-full px-3.5 py-2 text-sm bg-white border border-slate-200 rounded-xl">
+                      <option value="Laki-laki">Laki-laki</option>
+                      <option value="Perempuan">Perempuan</option>
+                    </select>
+                  </div>
+                  <div><label class="block font-bold text-slate-700 mb-1">Pekerjaan</label><input id="reg-pekerjaan" type="text" placeholder="Pengrajin / Pedagang / Tani" class="w-full px-3.5 py-2 text-sm bg-white border border-slate-200 rounded-xl"></div>
+                </div>
+              </div>
+
+              <div class="p-4 rounded-2xl bg-[#FFFBEB]/70 border border-amber-200/70 space-y-3 text-xs">
+                <p class="text-[11px] font-extrabold uppercase tracking-wider text-[#B45309]">2. Alamat Domisili</p>
+                <div><label class="block font-bold text-slate-700 mb-1">Alamat Lengkap *</label><input id="reg-alamat" type="text" required placeholder="Jalan / Gang / Nomor Rumah" class="w-full px-3.5 py-2 text-sm bg-white border border-slate-200 rounded-xl"></div>
+                <div class="grid grid-cols-3 gap-2.5">
+                  <div><label class="block font-bold text-slate-700 mb-1">RT</label><input id="reg-rt" type="text" value="001" class="w-full px-3 py-2 text-sm bg-white border border-slate-200 rounded-xl"></div>
+                  <div><label class="block font-bold text-slate-700 mb-1">RW</label><input id="reg-rw" type="text" value="001" class="w-full px-3 py-2 text-sm bg-white border border-slate-200 rounded-xl"></div>
+                  <div><label class="block font-bold text-slate-700 mb-1">Dusun / Lingk.</label><input id="reg-dusun" type="text" value="Tembarak Induk" class="w-full px-3 py-2 text-sm bg-white border border-slate-200 rounded-xl"></div>
+                </div>
+              </div>
+
+              <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-3 text-xs">
+                <p class="text-[11px] font-extrabold uppercase tracking-wider text-[#0B2559]">3. Akses Akun</p>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div><label class="block font-bold text-slate-700 mb-1">Email *</label><input id="reg-email" type="email" required placeholder="nama@email.com" class="w-full px-3.5 py-2 text-sm bg-white border border-slate-200 rounded-xl"></div>
+                  <div>
+                    <label class="block font-bold text-slate-700 mb-1">Kata Sandi (min 6) *</label>
+                    <div class="relative">
+                      <input id="reg-password" type="password" minlength="6" required placeholder="Minimal 6 karakter" class="w-full pl-3.5 pr-10 py-2 text-sm bg-white border border-slate-200 rounded-xl">
+                      <button type="button" onclick="App.togglePasswordVisibility('reg-password', this)" aria-label="Tampilkan sandi" class="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-[#1C5DDC]">
+                        <i data-lucide="eye" class="w-4 h-4"></i>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <button type="submit" class="w-full py-3 bg-[#0B2559] hover:bg-[#1C5DDC] text-white font-extrabold text-sm rounded-xl shadow-md transition inline-flex items-center justify-center gap-2">
+                <span>Daftar &amp; Masuk</span>
+                <i data-lucide="check-circle-2" class="w-4 h-4 text-[#FEB52B]"></i>
+              </button>
+
+              <div class="text-center pt-1">
+                <button type="button" onclick="App.switchAuthTab('login')" class="text-xs font-bold text-[#1C5DDC] hover:text-[#0B2559] hover:underline">
+                  Sudah memiliki akun? Masuk di sini
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Dark Charcoal Institutional Footer (jakarta.go.id Style) -->
+    <footer class="jkt-footer">
+      <div class="jkt-color-bar"></div>
+      <div class="max-w-7xl mx-auto pt-12 pb-8 px-4 sm:px-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8 text-xs">
+        <div class="space-y-3">
+          <div class="flex items-center gap-3">
+            <div id="footer-logo-slot" class="w-10 h-10 flex-shrink-0 flex items-center justify-center">
+              <img src="assets/img/logo-pemkab-nganjuk.png" alt="Logo Kabupaten Nganjuk" class="w-10 h-10 object-contain" />
+            </div>
+            <div>
+              <div class="font-extrabold text-sm uppercase tracking-wider text-white village-name-display">Desa Tembarak</div>
+              <div class="text-[10px] text-[#FEB52B] font-bold uppercase tracking-wide">Pemerintah Kabupaten Nganjuk</div>
+            </div>
+          </div>
+          <p id="footer-alamat-text" class="text-slate-400 leading-relaxed">Jl. Imam Bonjol, Desa Tembarak, Kec. Kertosono, Kab. Nganjuk 64315</p>
+        </div>
+        <div>
+          <h4 class="font-bold text-white mb-3 uppercase tracking-wider border-b border-[#FEB52B] inline-block pb-1">Halaman Portal</h4>
+          <ul class="space-y-2 text-slate-400">
+            <li><button data-nav-target="beranda" class="hover:text-[#FEB52B] transition">Beranda</button></li>
+            <li><button data-nav-target="profil" class="hover:text-[#FEB52B] transition">Mengenal Desa</button></li>
+            <li><button data-nav-target="informasi" class="hover:text-[#FEB52B] transition">Berita &amp; Agenda</button></li>
+            <li><button data-nav-target="potensi" class="hover:text-[#FEB52B] transition">Jelajahi Potensi &amp; Galeri</button></li>
+            <li><button data-nav-target="statistik" class="hover:text-[#FEB52B] transition">Data &amp; Statistik</button></li>
+          </ul>
+        </div>
+        <div>
+          <h4 class="font-bold text-white mb-3 uppercase tracking-wider border-b border-[#FEB52B] inline-block pb-1">Layanan Terintegrasi</h4>
+          <ul class="space-y-2 text-slate-400">
+            <li><button data-nav-target="layanan" class="hover:text-[#FEB52B] transition">Katalog Layanan Surat</button></li>
+            <li><button onclick="App.handleAjukanShortcut()" class="hover:text-[#FEB52B] transition">Ajukan Surat Daring (TTE)</button></li>
+            <li><button onclick="App.openWadulModal()" class="hover:text-[#FEB52B] transition">Wadul Pak Lurah!! (Pengaduan)</button></li>
+            <li><button onclick="App.openAuthPage('warga', 'login')" class="hover:text-[#FEB52B] transition">Masuk Akun Portal</button></li>
+          </ul>
+        </div>
+        <div>
+          <h4 class="font-bold text-white mb-3 uppercase tracking-wider border-b border-[#FEB52B] inline-block pb-1">Kanal Resmi</h4>
+          <ul class="space-y-2 text-slate-400">
+            <li class="flex items-center gap-2"><i data-lucide="clock" class="w-3.5 h-3.5 text-[#FEB52B]"></i> Senin - Jumat: 08.00 - 15.30 WIB</li>
+            <li class="flex items-center gap-2"><i data-lucide="mail" class="w-3.5 h-3.5 text-[#FEB52B]"></i> pelayanan@tembarak.desa.id</li>
+            <li class="flex items-center gap-2"><i data-lucide="phone" class="w-3.5 h-3.5 text-[#FEB52B]"></i> (0358) 551234</li>
+            <li>
+              <a id="footer-wa-link" href="https://wa.me/6285871668132?text=Halo%20Admin%20Pelayanan%20Desa%20Tembarak%2C%20Kec.%20Kertosono.%20Saya%20ingin%20berkonsultasi%20terkait%20layanan%20desa." target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-2 text-[#FEB52B] hover:text-amber-200 font-semibold transition">
+                <i data-lucide="message-circle" class="w-3.5 h-3.5"></i> WhatsApp Desa: <span id="footer-wa-text">0858-7166-8132</span>
+              </a>
+            </li>
+            <li class="flex items-center gap-2"><i data-lucide="shield-check" class="w-3.5 h-3.5 text-[#38BDF8]"></i> TTE Resmi Kepala Desa</li>
+          </ul>
+        </div>
+      </div>
+      <div class="bg-[#0B0F19] border-t border-slate-800/80 py-4 px-4 sm:px-6">
+        <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
+          <span>&copy; 2026 Pemerintah <span class="village-name-display">Desa Tembarak</span> — SAPA DESA.</span>
+          <span>Portal Layanan Administrasi Desa Digital</span>
+        </div>
+      </div>
+    </footer>
+
+    <!-- Subtle Scroll To Top Button -->
+    <button id="scroll-top-btn" type="button" onclick="App.scrollToTop()" aria-label="Kembali ke atas" class="fixed bottom-[72px] right-4 sm:right-5 z-30 w-10 h-10 rounded-full bg-[#1C5DDC] hover:bg-[#0B2559] text-white shadow-lg flex items-center justify-center transition-all duration-200 opacity-0 pointer-events-none translate-y-2">
+      <i data-lucide="arrow-up" class="w-4 h-4"></i>
+    </button>
+
+    <!-- Floating Wadul Pak Lurah!! Button (White-Blue-Yellow Civic Alert) -->
+    <button id="floating-wadul-btn" type="button" onclick="App.openWadulModal()" aria-label="Wadul Pak Lurah - Laporan Pengaduan Masyarakat" class="highlight-beacon fixed bottom-4 right-4 sm:bottom-5 sm:right-5 z-30 h-11 px-4 rounded-full bg-[#FEB52B] hover:bg-[#F59E0B] text-[#0B2559] shadow-xl border-2 border-[#0B2559]/15 inline-flex items-center gap-2 text-xs font-extrabold transition-transform hover:scale-105">
+      <i data-lucide="megaphone" class="w-4 h-4 text-[#0B2559]"></i>
+      <span>Wadul Pak Lurah!!</span>
+    </button>
+  </div>
+
+  <!-- ========================================================================= -->
+  <!-- 2. DASHBOARD WARGA (Identical Executive Style + Responsive Drawer)       -->
+  <!-- ========================================================================= -->
+  <div id="warga-dashboard-view" class="hidden min-h-screen flex flex-col lg:flex-row bg-[#F8FAFC]">
+    <div id="warga-sidebar-backdrop" onclick="App.closeDashboardSidebars()" class="fixed inset-0 z-30 bg-slate-950/50 backdrop-blur-xs hidden lg:hidden"></div>
+
+    <!-- Sidebar Warga (Matching Deep Blue & Yellow Executive Theme) -->
+    <aside id="warga-sidebar" data-lenis-prevent class="fixed inset-y-0 left-0 z-40 w-72 -translate-x-full lg:translate-x-0 lg:static lg:sticky lg:top-0 lg:h-screen bg-[#0B2559] text-white flex-shrink-0 flex flex-col shadow-2xl transition-transform duration-300 ease-out">
+      <div class="jkt-color-bar"></div>
+      <div class="p-4 sm:p-5 border-b border-white/10 flex items-center justify-between gap-2">
+        <div class="flex items-center gap-3">
+          <div class="w-10 h-10 rounded-xl bg-white p-1.5 flex items-center justify-center flex-shrink-0 shadow-xs">
+            <img src="assets/img/logo-pemkab-nganjuk.png" alt="Logo Pemkab Nganjuk" class="w-full h-full object-contain">
+          </div>
+          <div>
+            <div class="font-extrabold text-sm tracking-tight text-white">SAPA DESA</div>
+            <div class="text-[11px] text-blue-200 font-medium">Portal Warga Tembarak</div>
+          </div>
+        </div>
+        <div class="flex items-center gap-1.5">
+          <button onclick="App.backToPublic()" class="px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/20 text-xs font-bold text-[#FEB52B] transition">Portal</button>
+          <button type="button" onclick="App.closeDashboardSidebars()" aria-label="Tutup menu" class="lg:hidden p-1.5 rounded-lg bg-white/10 text-white"><i data-lucide="x" class="w-4 h-4"></i></button>
+        </div>
+      </div>
+      <nav class="p-3 sm:p-4 flex flex-col gap-1 overflow-y-auto flex-1 text-xs font-semibold">
+        <span class="px-3 pt-1 pb-1 text-[10px] font-extrabold uppercase tracking-wider text-blue-300/75">Menu Utama</span>
+        <button data-warga-tab="dashboard" class="warga-nav-btn sidebar-nav-item sidebar-nav-active flex items-center gap-3 px-3.5 py-2.5 rounded-xl whitespace-nowrap"><i data-lucide="layout-dashboard" class="w-4 h-4"></i>Dashboard</button>
+        <button data-warga-tab="ajukan" class="warga-nav-btn sidebar-nav-item text-blue-100 hover:bg-white/10 hover:text-white flex items-center gap-3 px-3.5 py-2.5 rounded-xl whitespace-nowrap"><i data-lucide="file-plus-2" class="w-4 h-4"></i>Ajukan Surat</button>
+        <button data-warga-tab="pengajuan" class="warga-nav-btn sidebar-nav-item text-blue-100 hover:bg-white/10 hover:text-white flex items-center gap-3 px-3.5 py-2.5 rounded-xl whitespace-nowrap"><i data-lucide="folder-open" class="w-4 h-4"></i>Pengajuan Saya</button>
+        <button data-warga-tab="tracking" class="warga-nav-btn sidebar-nav-item text-blue-100 hover:bg-white/10 hover:text-white flex items-center gap-3 px-3.5 py-2.5 rounded-xl whitespace-nowrap"><i data-lucide="git-commit-horizontal" class="w-4 h-4"></i>Tracking Surat</button>
+        <span class="px-3 pt-3 pb-1 text-[10px] font-extrabold uppercase tracking-wider text-blue-300/75">Berkas &amp; Profil</span>
+        <button data-warga-tab="dokumen" class="warga-nav-btn sidebar-nav-item text-blue-100 hover:bg-white/10 hover:text-white flex items-center gap-3 px-3.5 py-2.5 rounded-xl whitespace-nowrap"><i data-lucide="file-down" class="w-4 h-4"></i>Dokumen Saya</button>
+        <button data-warga-tab="kode" class="warga-nav-btn sidebar-nav-item text-blue-100 hover:bg-white/10 hover:text-white flex items-center gap-3 px-3.5 py-2.5 rounded-xl whitespace-nowrap"><i data-lucide="qr-code" class="w-4 h-4"></i>Kode Pengambilan</button>
+        <button data-warga-tab="riwayat" class="warga-nav-btn sidebar-nav-item text-blue-100 hover:bg-white/10 hover:text-white flex items-center gap-3 px-3.5 py-2.5 rounded-xl whitespace-nowrap"><i data-lucide="history" class="w-4 h-4"></i>Riwayat Pengajuan</button>
+        <button data-warga-tab="profil" class="warga-nav-btn sidebar-nav-item text-blue-100 hover:bg-white/10 hover:text-white flex items-center gap-3 px-3.5 py-2.5 rounded-xl whitespace-nowrap"><i data-lucide="user-cog" class="w-4 h-4"></i>Profil Saya</button>
+        <div class="mt-auto pt-4 border-t border-white/10">
+          <button onclick="App.logout()" class="sidebar-nav-item w-full text-amber-200 hover:bg-white/10 hover:text-[#FEB52B] flex items-center gap-3 px-3.5 py-2.5 rounded-xl whitespace-nowrap font-bold"><i data-lucide="log-out" class="w-4 h-4"></i>Keluar Akun</button>
+        </div>
+      </nav>
+    </aside>
+
+    <!-- Content Warga -->
+    <div class="flex-1 flex flex-col min-w-0">
+      <div class="sticky top-0 z-20 bg-white/95 backdrop-blur-md border-b border-slate-200/80 px-4 sm:px-8 h-16 flex items-center justify-between gap-3">
+        <div class="flex items-center gap-3 min-w-0">
+          <button id="warga-sidebar-toggle" type="button" onclick="App.toggleDashboardSidebar('warga')" aria-label="Buka menu warga" class="lg:hidden p-2 rounded-xl bg-[#EFF6FF] text-[#0B2559] hover:bg-blue-100">
+            <i data-lucide="menu" class="w-5 h-5"></i>
+          </button>
+          <div class="min-w-0">
+            <p class="text-[10px] sm:text-[11px] font-semibold text-slate-400 uppercase tracking-wider truncate">Portal Warga Desa Tembarak</p>
+            <h2 id="warga-topbar-title" class="text-sm sm:text-base font-extrabold text-[#0B2559] leading-tight truncate">Dashboard</h2>
+          </div>
+        </div>
+        <div class="flex items-center gap-2.5 flex-shrink-0">
+          <button type="button" onclick="App.openWadulModal()" class="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#FEF3C7] hover:bg-amber-200 text-[#0B2559] border border-amber-300/70 text-xs font-extrabold transition">
+            <i data-lucide="megaphone" class="w-3.5 h-3.5"></i> Wadul Pak Lurah
+          </button>
+          <div class="flex items-center gap-2.5 pl-2 sm:border-l border-slate-200">
+            <div id="warga-topbar-avatar" class="w-9 h-9 rounded-full bg-[#0B2559] text-[#FEB52B] font-extrabold text-xs flex items-center justify-center shadow-xs">WG</div>
+            <div class="hidden md:block text-left">
+              <div id="warga-topbar-name" class="text-xs font-bold text-[#0B2559] leading-tight">Warga Desa</div>
+              <div id="warga-topbar-sub" class="text-[10px] text-slate-500 font-mono">-</div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <main class="flex-1 p-4 sm:p-6 lg:p-8 overflow-y-auto">
+        <div id="warga-content-area" class="max-w-6xl mx-auto"></div>
+      </main>
+    </div>
+  </div>
+
+  <!-- ========================================================================= -->
+  <!-- 3. DASHBOARD ADMIN (Responsive Off-Canvas Drawer + Unified Styling)       -->
+  <!-- ========================================================================= -->
+  <div id="admin-dashboard-view" class="hidden min-h-screen flex flex-col lg:flex-row bg-[#F8FAFC]">
+    <div id="admin-sidebar-backdrop" onclick="App.closeDashboardSidebars()" class="fixed inset-0 z-30 bg-slate-950/50 backdrop-blur-xs hidden lg:hidden"></div>
+
+    <!-- Sidebar Admin -->
+    <aside id="admin-sidebar" data-lenis-prevent class="fixed inset-y-0 left-0 z-40 w-72 -translate-x-full lg:translate-x-0 lg:static lg:sticky lg:top-0 lg:h-screen bg-[#0B2559] text-white flex-shrink-0 flex flex-col shadow-2xl transition-transform duration-300 ease-out">
+      <div class="jkt-color-bar"></div>
+      <div class="p-4 sm:p-5 border-b border-white/10 flex items-center justify-between gap-2">
+        <div class="flex items-center gap-3">
+          <div class="w-10 h-10 rounded-xl bg-white p-1.5 flex items-center justify-center flex-shrink-0 shadow-xs">
+            <img src="assets/img/logo-pemkab-nganjuk.png" alt="Logo Pemkab Nganjuk" class="w-full h-full object-contain">
+          </div>
+          <div>
+            <div class="font-extrabold text-sm tracking-tight text-white">SAPA DESA</div>
+            <div class="text-[11px] text-blue-200 font-medium">Panel Petugas &amp; Admin</div>
+          </div>
+        </div>
+        <div class="flex items-center gap-1.5">
+          <button onclick="App.backToPublic()" class="px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/20 text-xs font-bold text-[#FEB52B] transition">Portal</button>
+          <button type="button" onclick="App.closeDashboardSidebars()" aria-label="Tutup menu" class="lg:hidden p-1.5 rounded-lg bg-white/10 text-white"><i data-lucide="x" class="w-4 h-4"></i></button>
+        </div>
+      </div>
+      <nav class="p-3 sm:p-4 flex flex-col gap-1 overflow-y-auto flex-1 text-xs font-semibold">
+        <span class="px-3 pt-1 pb-1 text-[10px] font-extrabold uppercase tracking-wider text-blue-300/75">Ringkasan</span>
+        <button data-admin-tab="dashboard" class="admin-nav-btn sidebar-nav-item sidebar-nav-active flex items-center gap-3 px-3.5 py-2.5 rounded-xl whitespace-nowrap"><i data-lucide="layout-dashboard" class="w-4 h-4"></i>Dashboard</button>
+        <span class="px-3 pt-3 pb-1 text-[10px] font-extrabold uppercase tracking-wider text-blue-300/75">Alur Pelayanan</span>
+        <button data-admin-tab="masuk" class="admin-nav-btn sidebar-nav-item text-blue-100 hover:bg-white/10 hover:text-white flex items-center gap-3 px-3.5 py-2.5 rounded-xl whitespace-nowrap"><i data-lucide="inbox" class="w-4 h-4"></i>Pengajuan Masuk</button>
+        <button data-admin-tab="verifikasi" class="admin-nav-btn sidebar-nav-item text-blue-100 hover:bg-white/10 hover:text-white flex items-center gap-3 px-3.5 py-2.5 rounded-xl whitespace-nowrap"><i data-lucide="check-square" class="w-4 h-4"></i>Verifikasi Pengajuan</button>
+        <button data-admin-tab="proses" class="admin-nav-btn sidebar-nav-item text-blue-100 hover:bg-white/10 hover:text-white flex items-center gap-3 px-3.5 py-2.5 rounded-xl whitespace-nowrap"><i data-lucide="file-signature" class="w-4 h-4"></i>Proses Surat</button>
+        <button data-admin-tab="pengambilan" class="admin-nav-btn sidebar-nav-item text-blue-100 hover:bg-white/10 hover:text-white flex items-center gap-3 px-3.5 py-2.5 rounded-xl whitespace-nowrap"><i data-lucide="qr-code" class="w-4 h-4"></i>Pengambilan Surat</button>
+        <button data-admin-tab="arsip" class="admin-nav-btn sidebar-nav-item text-blue-100 hover:bg-white/10 hover:text-white flex items-center gap-3 px-3.5 py-2.5 rounded-xl whitespace-nowrap"><i data-lucide="archive" class="w-4 h-4"></i>Arsip Surat</button>
+        <span class="px-3 pt-3 pb-1 text-[10px] font-extrabold uppercase tracking-wider text-blue-300/75">Master &amp; Publik</span>
+        <button data-admin-tab="jenis" class="admin-nav-btn sidebar-nav-item text-blue-100 hover:bg-white/10 hover:text-white flex items-center gap-3 px-3.5 py-2.5 rounded-xl whitespace-nowrap"><i data-lucide="files" class="w-4 h-4"></i>Jenis Surat</button>
+        <button data-admin-tab="persyaratan" class="admin-nav-btn sidebar-nav-item text-blue-100 hover:bg-white/10 hover:text-white flex items-center gap-3 px-3.5 py-2.5 rounded-xl whitespace-nowrap"><i data-lucide="list-checks" class="w-4 h-4"></i>Persyaratan Surat</button>
+        <button data-admin-tab="pengguna" class="admin-nav-btn sidebar-nav-item text-blue-100 hover:bg-white/10 hover:text-white flex items-center gap-3 px-3.5 py-2.5 rounded-xl whitespace-nowrap"><i data-lucide="users" class="w-4 h-4"></i>Manajemen Pengguna</button>
+        <button data-admin-tab="konten" class="admin-nav-btn sidebar-nav-item text-blue-100 hover:bg-white/10 hover:text-white flex items-center gap-3 px-3.5 py-2.5 rounded-xl whitespace-nowrap"><i data-lucide="newspaper" class="w-4 h-4"></i>Berita &amp; Pengumuman</button>
+        <button data-admin-tab="wadul" class="admin-nav-btn sidebar-nav-item text-blue-100 hover:bg-white/10 hover:text-white flex items-center gap-3 px-3.5 py-2.5 rounded-xl whitespace-nowrap"><i data-lucide="megaphone" class="w-4 h-4"></i>Wadul Pak Lurah</button>
+        <button data-admin-tab="laporan" class="admin-nav-btn sidebar-nav-item text-blue-100 hover:bg-white/10 hover:text-white flex items-center gap-3 px-3.5 py-2.5 rounded-xl whitespace-nowrap"><i data-lucide="bar-chart-3" class="w-4 h-4"></i>Laporan Pelayanan</button>
+        <button data-admin-tab="pengaturan" class="admin-nav-btn sidebar-nav-item text-blue-100 hover:bg-white/10 hover:text-white flex items-center gap-3 px-3.5 py-2.5 rounded-xl whitespace-nowrap"><i data-lucide="settings" class="w-4 h-4"></i>Pengaturan</button>
+        <div class="mt-auto pt-4 border-t border-white/10">
+          <button onclick="App.logout()" class="sidebar-nav-item w-full text-amber-200 hover:bg-white/10 hover:text-[#FEB52B] flex items-center gap-3 px-3.5 py-2.5 rounded-xl whitespace-nowrap font-bold"><i data-lucide="log-out" class="w-4 h-4"></i>Keluar Panel</button>
+        </div>
+      </nav>
+    </aside>
+
+    <!-- Content Admin -->
+    <div class="flex-1 flex flex-col min-w-0">
+      <div class="sticky top-0 z-20 bg-white/95 backdrop-blur-md border-b border-slate-200/80 px-4 sm:px-8 h-16 flex items-center justify-between gap-3">
+        <div class="flex items-center gap-3 min-w-0">
+          <button id="admin-sidebar-toggle" type="button" onclick="App.toggleDashboardSidebar('admin')" aria-label="Buka menu petugas" class="lg:hidden p-2 rounded-xl bg-[#EFF6FF] text-[#0B2559] hover:bg-blue-100">
+            <i data-lucide="menu" class="w-5 h-5"></i>
+          </button>
+          <div class="min-w-0">
+            <p class="text-[10px] sm:text-[11px] font-semibold text-slate-400 uppercase tracking-wider truncate">Pemerintah Desa Tembarak • Panel Administrasi</p>
+            <h2 id="admin-topbar-title" class="text-sm sm:text-base font-extrabold text-[#0B2559] leading-tight truncate">Dashboard</h2>
+          </div>
+        </div>
+        <div class="flex items-center gap-2.5 flex-shrink-0">
+          <button type="button" onclick="Admin.switchTab('wadul')" class="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#FEF3C7] hover:bg-amber-200 text-[#0B2559] border border-amber-300/70 text-xs font-extrabold transition">
+            <i data-lucide="megaphone" class="w-3.5 h-3.5"></i> Laporan Wadul
+          </button>
+          <div class="flex items-center gap-2.5 pl-2 sm:border-l border-slate-200">
+            <div id="admin-topbar-avatar" class="w-9 h-9 rounded-full bg-[#0B2559] text-[#FEB52B] font-extrabold text-xs flex items-center justify-center shadow-xs">AD</div>
+            <div class="hidden md:block text-left">
+              <div id="admin-topbar-name" class="text-xs font-bold text-[#0B2559] leading-tight">Petugas Desa</div>
+              <div class="text-[10px] text-slate-500">Administrator</div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <main class="flex-1 p-4 sm:p-6 lg:p-8 overflow-y-auto">
+        <div id="admin-content-area" class="max-w-7xl mx-auto"></div>
+      </main>
+    </div>
+  </div>
+
+  <!-- GLOBAL MODAL -->
+  <div id="global-modal" class="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm hidden items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-4xl w-full max-h-[90vh] flex flex-col shadow-2xl border border-slate-200">
+      <div class="px-5 sm:px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+        <h3 id="global-modal-title" class="font-bold text-sm sm:text-base text-[#0B2559]">Detail</h3>
+        <button onclick="App.closeModal()" class="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100"><i data-lucide="x" class="w-5 h-5"></i></button>
+      </div>
+      <div id="global-modal-body" data-lenis-prevent class="p-5 sm:p-6 overflow-y-auto text-sm"></div>
+    </div>
+  </div>
+
+  <!-- Application Scripts -->
+  <script src="assets/js/config.example.js"></script>
+  <script src="assets/js/config.js"></script>
+  <script src="assets/js/supabase-client.js"></script>
+  <script src="assets/js/mock-data.js"></script>
+  <script src="assets/js/db.js"></script>
+  <script src="assets/js/pdf-qr.js"></script>
+  <script src="assets/js/warga.js"></script>
+  <script src="assets/js/admin.js"></script>
+  <script src="assets/js/app.js"></script>
+</body>
+</html>
