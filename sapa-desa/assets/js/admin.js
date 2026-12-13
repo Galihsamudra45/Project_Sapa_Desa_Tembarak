@@ -113,7 +113,11 @@ const Admin = {
               <button onclick="Admin.switchTab('masuk')" class="text-xs font-bold text-[#1C5DDC] hover:underline inline-flex items-center gap-1">Lihat Semua <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i></button>
             </div>
             <div class="space-y-2.5">
-              ${all.slice(0, 5).map(p => `
+              ${all.length === 0 ? `
+                <div class="p-6 rounded-xl bg-slate-50 border border-slate-200/80 text-center text-xs text-slate-500">
+                  Belum ada pengajuan surat masuk.
+                </div>
+              ` : all.slice(0, 5).map(p => `
                 <div class="p-3.5 rounded-xl border border-slate-200/80 hover:border-[#1C5DDC] hover:bg-[#EFF6FF]/40 flex flex-wrap items-center justify-between gap-2 text-xs transition">
                   <div>
                     <div class="flex items-center gap-2">
@@ -135,21 +139,65 @@ const Admin = {
       </div>
     `;
 
-    // Render chart
+    // Render chart berdasarkan data pengajuan riil per bulan
     const ctx = document.getElementById('admin-monthly-chart');
     if (ctx && window.Chart) {
       if (this.monthlyChart) this.monthlyChart.destroy();
-      const months = ['Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
-      const counts = [2, 3, 4, 5, all.length, 1];
+      const { labels, counts } = this.buildMonthlySubmissionSeries(all, 6);
+      const peak = Math.max(0, ...counts);
       this.monthlyChart = new Chart(ctx, {
         type: 'bar',
         data: {
-          labels: months,
-          datasets: [{ label: 'Pengajuan Surat', data: counts, backgroundColor: '#2563EB', borderRadius: 6 }]
+          labels,
+          datasets: [{
+            label: 'Pengajuan Surat',
+            data: counts,
+            backgroundColor: '#1C5DDC',
+            borderRadius: 6
+          }]
         },
-        options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } } }
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { display: false } },
+          scales: {
+            y: {
+              beginAtZero: true,
+              suggestedMax: Math.max(4, peak + 1),
+              ticks: { stepSize: 1, precision: 0 }
+            }
+          }
+        }
       });
     }
+  },
+
+  buildMonthlySubmissionSeries(pengajuanList = [], numMonths = 6, refDate = new Date()) {
+    const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+    const buckets = [];
+    const indexByKey = {};
+
+    for (let i = numMonths - 1; i >= 0; i--) {
+      const dt = new Date(refDate.getFullYear(), refDate.getMonth() - i, 1);
+      const key = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}`;
+      indexByKey[key] = buckets.length;
+      buckets.push({ key, label: monthNames[dt.getMonth()], count: 0 });
+    }
+
+    (pengajuanList || []).forEach(p => {
+      if (!p?.tanggal_diajukan) return;
+      const d = new Date(p.tanggal_diajukan);
+      if (Number.isNaN(d.getTime())) return;
+      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+      if (Object.prototype.hasOwnProperty.call(indexByKey, key)) {
+        buckets[indexByKey[key]].count += 1;
+      }
+    });
+
+    return {
+      labels: buckets.map(b => b.label),
+      counts: buckets.map(b => b.count)
+    };
   },
 
   async renderPengajuanMasuk(container) {
