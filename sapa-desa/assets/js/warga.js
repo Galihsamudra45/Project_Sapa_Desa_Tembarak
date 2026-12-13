@@ -855,7 +855,20 @@ const Warga = {
             <div><label class="font-bold block mb-1">Dusun</label><input id="pw-dusun" type="text" value="${p.dusun || ''}" class="w-full px-3 py-2 border border-slate-300 rounded-xl"></div>
           </div>
           <div class="text-xs"><label class="font-bold block mb-1">Alamat Lengkap</label><input id="pw-alamat" type="text" value="${p.alamat || ''}" class="w-full px-3 py-2 border border-slate-300 rounded-xl"></div>
-          <button type="submit" class="px-5 py-2.5 bg-[#2563EB] hover:bg-[#1E3A8A] text-white text-xs font-bold rounded-xl">Simpan Perubahan Profil</button>
+          <button type="submit" class="px-5 py-2.5 bg-[#0B2559] hover:bg-[#1C5DDC] text-white text-xs font-bold rounded-xl">Simpan Perubahan Profil</button>
+        </form>
+
+        <form id="form-warga-own-pass" class="gov-card p-6 space-y-4 text-xs">
+          <div>
+            <h2 class="font-bold text-sm text-[#0B2559]">Keamanan &amp; Ubah Kata Sandi</h2>
+            <p class="text-[11px] text-slate-500 mt-0.5">Perbarui kata sandi akun Warga Anda secara berkala.</p>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div><label class="font-bold block mb-1">Kata Sandi Saat Ini *</label><input id="pw-old-pass" type="password" required placeholder="Sandi saat ini" class="w-full px-3 py-2 border border-slate-300 rounded-xl"></div>
+            <div><label class="font-bold block mb-1">Kata Sandi Baru *</label><input id="pw-new-pass" type="password" required minlength="6" placeholder="Min. 6 karakter" class="w-full px-3 py-2 border border-slate-300 rounded-xl"></div>
+            <div><label class="font-bold block mb-1">Ulangi Sandi Baru *</label><input id="pw-conf-pass" type="password" required minlength="6" placeholder="Ulangi sandi" class="w-full px-3 py-2 border border-slate-300 rounded-xl"></div>
+          </div>
+          <button type="submit" class="px-5 py-2.5 bg-[#FEB52B] hover:bg-[#F59E0B] text-[#0B2559] text-xs font-extrabold rounded-xl">Ubah Kata Sandi Saya</button>
         </form>
       </div>
     `;
@@ -869,6 +882,24 @@ const Warga = {
         alamat: document.getElementById('pw-alamat').value
       });
       App.showToast("Profil kependudukan berhasil diperbarui.", "success");
+    });
+
+    document.getElementById('form-warga-own-pass')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const oldP = document.getElementById('pw-old-pass')?.value || '';
+      const newP = document.getElementById('pw-new-pass')?.value || '';
+      const confP = document.getElementById('pw-conf-pass')?.value || '';
+      if (newP !== confP) {
+        App.showToast('Konfirmasi kata sandi baru tidak cocok.', 'error');
+        return;
+      }
+      const res = await db.changeOwnPassword(oldP, newP);
+      if (res.success) {
+        App.showToast(res.message, 'success');
+        document.getElementById('form-warga-own-pass')?.reset();
+      } else {
+        App.showToast(res.message, 'error');
+      }
     });
   }
 };

@@ -348,12 +348,14 @@ CREATE POLICY "Public Read Persyaratan" ON persyaratan_surat FOR SELECT USING (t
 
 -- Users & Penduduk Policies
 CREATE POLICY "Users Read Own" ON users FOR SELECT USING (auth.uid() = id OR is_admin());
-CREATE POLICY "Users Insert Own" ON users FOR INSERT WITH CHECK (auth.uid() = id);
+CREATE POLICY "Users Insert Own" ON users FOR INSERT WITH CHECK (auth.uid() = id OR is_admin());
 CREATE POLICY "Users Update Own" ON users FOR UPDATE USING (auth.uid() = id OR is_admin());
+CREATE POLICY "Admin Delete Users" ON users FOR DELETE USING (is_admin());
 
 CREATE POLICY "Penduduk Read Own" ON penduduk FOR SELECT USING (user_id = auth.uid() OR is_admin());
 CREATE POLICY "Penduduk Insert Own" ON penduduk FOR INSERT WITH CHECK (user_id = auth.uid() OR is_admin());
 CREATE POLICY "Penduduk Update Own" ON penduduk FOR UPDATE USING (user_id = auth.uid() OR is_admin());
+CREATE POLICY "Admin Delete Penduduk" ON penduduk FOR DELETE USING (is_admin());
 
 -- Pengajuan, Dokumen, Riwayat, Surat Terbit, Kode Pengambilan (Strict Citizen Isolation)
 CREATE POLICY "Pengajuan Read Own" ON pengajuan_surat FOR SELECT USING (

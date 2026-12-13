@@ -1378,24 +1378,352 @@ const Admin = {
 
   async renderPengguna(container) {
     const { users, penduduk } = await db.getUsersAndPenduduk();
+    this._cachedUsersData = { users, penduduk };
+    const sess = db.getSession();
+    const wargaCount = users.filter(u => u.role !== 'admin').length;
+    const adminCount = users.filter(u => u.role === 'admin').length;
+    const aktifCount = users.filter(u => u.status_aktif !== false).length;
+
     container.innerHTML = `
-      <div class="space-y-5">
-        <h1 class="text-2xl font-extrabold text-[#1E3A8A]">Manajemen Pengguna & Penduduk</h1>
-        <div class="gov-card overflow-x-auto">
-          <table class="w-full text-left text-xs">
-            <thead class="bg-slate-50 border-b border-slate-200 text-[#64748B]">
-              <tr><th class="p-3.5">Nama</th><th class="p-3.5">Email</th><th class="p-3.5">Role</th><th class="p-3.5">NIK</th><th class="p-3.5">Dusun</th></tr>
-            </thead>
-            <tbody class="divide-y divide-slate-100">
-              ${users.map(u => {
-                const p = penduduk.find(x => x.user_id === u.id);
-                return `<tr><td class="p-3.5 font-bold">${u.nama_lengkap}</td><td class="p-3.5">${u.email}</td><td class="p-3.5 uppercase font-bold text-[#2563EB]">${u.role}</td><td class="p-3.5 font-mono">${p?.nik || '-'}</td><td class="p-3.5">${p?.dusun || '-'}</td></tr>`;
-              }).join('')}
-            </tbody>
-          </table>
+      <div class="space-y-5 motion-activity">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h1 class="text-2xl font-extrabold text-[#0B2559]">Manajemen Akun <span class="highlight-motion-gold">Warga &amp; Admin</span></h1>
+            <p class="text-xs text-[#64748B] mt-0.5">Kelola akun warga dan petugas desa: tambah akun, edit data kependudukan, ubah sandi, hingga hapus akun.</p>
+          </div>
+          <button type="button" onclick="Admin.openUserFormModal(null)" class="px-4 py-2.5 bg-[#0B2559] hover:bg-[#1C5DDC] text-white text-xs font-extrabold rounded-xl shadow-sm inline-flex items-center gap-1.5 transition">
+            <i data-lucide="user-plus" class="w-4 h-4 text-[#FEB52B]"></i> + Tambah Akun
+          </button>
         </div>
+
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <div class="gov-card p-4 border-t-2 border-t-[#0B2559]"><p class="text-[11px] text-slate-500 font-medium">Total Akun</p><p class="text-2xl font-extrabold text-[#0B2559] mt-0.5">${users.length}</p></div>
+          <div class="gov-card p-4 border-t-2 border-t-[#1C5DDC]"><p class="text-[11px] text-slate-500 font-medium">Akun Warga</p><p class="text-2xl font-extrabold text-[#1C5DDC] mt-0.5">${wargaCount}</p></div>
+          <div class="gov-card p-4 border-t-2 border-t-[#FEB52B]"><p class="text-[11px] text-slate-500 font-medium">Akun Admin / Petugas</p><p class="text-2xl font-extrabold text-[#0B2559] mt-0.5">${adminCount}</p></div>
+          <div class="gov-card p-4 border-t-2 border-t-sky-500"><p class="text-[11px] text-slate-500 font-medium">Status Aktif</p><p class="text-2xl font-extrabold text-[#0284C7] mt-0.5">${aktifCount}</p></div>
+        </div>
+
+        <div class="gov-card p-4 grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+          <div class="sm:col-span-2">
+            <input id="adm-user-q" type="text" placeholder="Cari nama, email, NIK, atau dusun..." class="w-full px-3.5 py-2 border border-slate-300 rounded-xl bg-white">
+          </div>
+          <select id="adm-user-role" class="px-3.5 py-2 border border-slate-300 rounded-xl bg-white font-semibold text-[#0B2559]">
+            <option value="semua">Semua Role Akun</option>
+            <option value="warga">Hanya Warga</option>
+            <option value="admin">Hanya Admin / Petugas</option>
+          </select>
+        </div>
+
+        <div id="adm-users-table-wrap" class="gov-card overflow-x-auto"></div>
       </div>
     `;
+
+    const renderTable = () => {
+      const q = (document.getElementById('adm-user-q')?.value || '').trim().toLowerCase();
+      const roleFilter = document.getElementById('adm-user-role')?.value || 'semua';
+      const filtered = users.filter(u => {
+        if (roleFilter !== 'semua' && u.role !== roleFilter) return false;
+        if (!q) return true;
+        const p = penduduk.find(x => x.user_id === u.id);
+        return (
+          (u.nama_lengkap || '').toLowerCase().includes(q) ||
+          (u.email || '').toLowerCase().includes(q) ||
+          (p?.nik || '').includes(q) ||
+          (p?.dusun || '').toLowerCase().includes(q)
+        );
+      });
+
+      const wrap = document.getElementById('adm-users-table-wrap');
+      if (!wrap) return;
+      wrap.innerHTML = `
+        <table class="w-full text-left text-xs">
+          <thead class="bg-slate-50 border-b border-slate-200 text-[#64748B]">
+            <tr>
+              <th class="p-3.5">Pengguna &amp; Status</th>
+              <th class="p-3.5">Email &amp; No. WA</th>
+              <th class="p-3.5">Role</th>
+              <th class="p-3.5">NIK &amp; Dusun</th>
+              <th class="p-3.5 text-right">Aksi CRUD</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-slate-100">
+            ${filtered.length === 0 ? `<tr><td colspan="5" class="p-8 text-center text-slate-500">Tidak ada akun pengguna yang sesuai filter.</td></tr>` : filtered.map(u => {
+              const p = penduduk.find(x => x.user_id === u.id);
+              const isSelf = sess?.user?.id === u.id;
+              const isAktif = u.status_aktif !== false;
+              const isAdmin = u.role === 'admin';
+              return `
+                <tr class="hover:bg-[#EFF6FF]/40 transition">
+                  <td class="p-3.5">
+                    <div class="font-bold text-[#0B2559] flex flex-wrap items-center gap-1.5">
+                      <span>${PdfQrHelper.escapeHtml(u.nama_lengkap || '-')}</span>
+                      ${isSelf ? `<span class="px-1.5 py-0.5 rounded bg-[#FEF3C7] text-[#0B2559] text-[10px] font-extrabold">Anda</span>` : ''}
+                    </div>
+                    <span class="inline-block mt-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${isAktif ? 'bg-blue-50 text-[#1C5DDC]' : 'bg-red-50 text-[#DC2626]'}">${isAktif ? 'Aktif' : 'Nonaktif'}</span>
+                  </td>
+                  <td class="p-3.5">
+                    <div class="font-medium text-slate-700">${PdfQrHelper.escapeHtml(u.email)}</div>
+                    <div class="text-[11px] text-slate-500">${PdfQrHelper.escapeHtml(p?.no_telepon || '-')}</div>
+                  </td>
+                  <td class="p-3.5">
+                    <span class="px-2.5 py-1 rounded-full text-[10px] font-extrabold uppercase ${isAdmin ? 'bg-[#0B2559] text-[#FEB52B]' : 'bg-[#EFF6FF] text-[#1C5DDC]'}">
+                      ${isAdmin ? 'Admin' : 'Warga'}
+                    </span>
+                  </td>
+                  <td class="p-3.5">
+                    <div class="font-mono text-slate-700">${PdfQrHelper.escapeHtml(p?.nik || '-')}</div>
+                    <div class="text-[11px] text-slate-500">${PdfQrHelper.escapeHtml(p?.dusun || '-')}</div>
+                  </td>
+                  <td class="p-3.5 text-right space-x-1 whitespace-nowrap">
+                    <button type="button" onclick="Admin.openUserFormModal('${PdfQrHelper.escapeAttr(u.id)}')" class="px-2.5 py-1 bg-[#EFF6FF] hover:bg-blue-100 text-[#1C5DDC] font-bold rounded-lg">Edit Data</button>
+                    <button type="button" onclick="Admin.openUserPasswordModal('${PdfQrHelper.escapeAttr(u.id)}')" class="px-2.5 py-1 bg-[#FEF3C7] hover:bg-amber-200 text-[#0B2559] font-bold rounded-lg">Ubah Sandi</button>
+                    ${isSelf
+                      ? `<span class="inline-block px-2.5 py-1 text-[11px] text-slate-400 font-medium">Aktif</span>`
+                      : `<button type="button" onclick="Admin.confirmDeleteUser('${PdfQrHelper.escapeAttr(u.id)}')" class="px-2.5 py-1 bg-red-50 hover:bg-red-100 text-[#DC2626] font-bold rounded-lg">Hapus</button>`}
+                  </td>
+                </tr>
+              `;
+            }).join('')}
+          </tbody>
+        </table>
+      `;
+    };
+
+    document.getElementById('adm-user-q')?.addEventListener('input', renderTable);
+    document.getElementById('adm-user-role')?.addEventListener('change', renderTable);
+    renderTable();
+  },
+
+  async openUserFormModal(userId = null) {
+    const data = this._cachedUsersData || await db.getUsersAndPenduduk();
+    const u = userId ? data.users.find(x => x.id === userId) : null;
+    const p = userId ? data.penduduk.find(x => x.user_id === userId) : null;
+    const isEdit = Boolean(u);
+    const curRole = u?.role || 'warga';
+
+    App.openModal(isEdit ? `Edit Akun — ${u.nama_lengkap}` : 'Tambah Akun Warga / Admin Baru', `
+      <form id="form-adm-user-crud" class="space-y-4 text-xs motion-activity">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3.5 rounded-2xl bg-[#EFF6FF]/60 border border-blue-100">
+          <div>
+            <label class="block font-bold text-[#0B2559] mb-1">Role Akun *</label>
+            <select id="au-role" class="w-full px-3 py-2 border border-slate-300 rounded-xl bg-white font-semibold">
+              <option value="warga" ${curRole === 'warga' ? 'selected' : ''}>Warga Desa</option>
+              <option value="admin" ${curRole === 'admin' ? 'selected' : ''}>Admin / Petugas Desa</option>
+            </select>
+          </div>
+          <div>
+            <label class="block font-bold text-[#0B2559] mb-1">Status Akun</label>
+            <label class="flex items-center gap-2 px-3 py-2 bg-white border border-slate-300 rounded-xl cursor-pointer">
+              <input id="au-aktif" type="checkbox" ${u?.status_aktif !== false ? 'checked' : ''} class="accent-[#1C5DDC]">
+              <span class="font-semibold text-[#0B2559]">Akun Aktif (Dapat Login)</span>
+            </label>
+          </div>
+          <div>
+            <label class="block font-bold text-[#0B2559] mb-1">Nama Lengkap *</label>
+            <input id="au-nama" type="text" required value="${PdfQrHelper.escapeAttr(u?.nama_lengkap || '')}" placeholder="Nama lengkap & gelar (opsional)" class="w-full px-3 py-2 border border-slate-300 rounded-xl bg-white">
+          </div>
+          <div>
+            <label class="block font-bold text-[#0B2559] mb-1">Email Akun *</label>
+            <input id="au-email" type="email" required value="${PdfQrHelper.escapeAttr(u?.email || '')}" placeholder="email@contoh.id" class="w-full px-3 py-2 border border-slate-300 rounded-xl bg-white">
+          </div>
+          ${!isEdit ? `
+            <div class="sm:col-span-2">
+              <label class="block font-bold text-[#0B2559] mb-1">Kata Sandi Awal *</label>
+              <input id="au-password" type="password" required minlength="6" placeholder="Minimal 6 karakter" class="w-full px-3 py-2 border border-slate-300 rounded-xl bg-white">
+            </div>
+          ` : ''}
+        </div>
+
+        <div id="au-warga-fields" class="space-y-3 p-3.5 rounded-2xl bg-slate-50 border border-slate-200 ${curRole === 'admin' && !p ? 'hidden' : ''}">
+          <p class="font-extrabold text-[11px] uppercase tracking-wider text-[#1C5DDC]">Data Kependudukan Warga</p>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block font-semibold mb-1">NIK (16 Digit) <span id="au-nik-req" class="text-[#DC2626]">*</span></label>
+              <input id="au-nik" type="text" maxlength="16" value="${PdfQrHelper.escapeAttr(p?.nik || '')}" placeholder="16 digit NIK" class="w-full px-3 py-2 border border-slate-300 rounded-xl bg-white">
+            </div>
+            <div>
+              <label class="block font-semibold mb-1">No. KK (16 Digit) <span id="au-kk-req" class="text-[#DC2626]">*</span></label>
+              <input id="au-kk" type="text" maxlength="16" value="${PdfQrHelper.escapeAttr(p?.no_kk || '')}" placeholder="16 digit No. KK" class="w-full px-3 py-2 border border-slate-300 rounded-xl bg-white">
+            </div>
+            <div>
+              <label class="block font-semibold mb-1">No. Telepon / WhatsApp</label>
+              <input id="au-telp" type="tel" value="${PdfQrHelper.escapeAttr(p?.no_telepon || '')}" placeholder="08xxxxxxxxxx" class="w-full px-3 py-2 border border-slate-300 rounded-xl bg-white">
+            </div>
+            <div>
+              <label class="block font-semibold mb-1">Pekerjaan</label>
+              <input id="au-kerja" type="text" value="${PdfQrHelper.escapeAttr(p?.pekerjaan || '')}" placeholder="Contoh: Pengrajin Tempe / Wiraswasta" class="w-full px-3 py-2 border border-slate-300 rounded-xl bg-white">
+            </div>
+            <div>
+              <label class="block font-semibold mb-1">Dusun</label>
+              <input id="au-dusun" type="text" value="${PdfQrHelper.escapeAttr(p?.dusun || 'Tembarak Induk')}" class="w-full px-3 py-2 border border-slate-300 rounded-xl bg-white">
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <div><label class="block font-semibold mb-1">RT</label><input id="au-rt" type="text" value="${PdfQrHelper.escapeAttr(p?.rt || '001')}" class="w-full px-3 py-2 border border-slate-300 rounded-xl bg-white"></div>
+              <div><label class="block font-semibold mb-1">RW</label><input id="au-rw" type="text" value="${PdfQrHelper.escapeAttr(p?.rw || '001')}" class="w-full px-3 py-2 border border-slate-300 rounded-xl bg-white"></div>
+            </div>
+            <div class="sm:col-span-2">
+              <label class="block font-semibold mb-1">Alamat Lengkap</label>
+              <input id="au-alamat" type="text" value="${PdfQrHelper.escapeAttr(p?.alamat || '')}" placeholder="Jalan / Dusun, Desa Tembarak" class="w-full px-3 py-2 border border-slate-300 rounded-xl bg-white">
+            </div>
+          </div>
+        </div>
+
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" onclick="App.closeModal()" class="px-4 py-2 border border-slate-300 text-slate-600 font-bold rounded-xl">Batal</button>
+          <button type="submit" class="px-5 py-2 bg-[#0B2559] hover:bg-[#1C5DDC] text-white font-extrabold rounded-xl shadow-sm">${isEdit ? 'Simpan Perubahan Akun' : 'Buat Akun Sekarang'}</button>
+        </div>
+      </form>
+    `);
+
+    const syncRoleFields = () => {
+      const roleVal = document.getElementById('au-role')?.value || 'warga';
+      const wargaFieldsEl = document.getElementById('au-warga-fields');
+      const isWarga = roleVal === 'warga';
+      wargaFieldsEl?.classList.toggle('hidden', !isWarga && !p);
+      const nikEl = document.getElementById('au-nik');
+      const kkEl = document.getElementById('au-kk');
+      if (nikEl) nikEl.required = isWarga && (!isEdit || Boolean(p));
+      if (kkEl) kkEl.required = isWarga && (!isEdit || Boolean(p));
+    };
+    document.getElementById('au-role')?.addEventListener('change', syncRoleFields);
+    syncRoleFields();
+
+    document.getElementById('form-adm-user-crud')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const payload = {
+        role: document.getElementById('au-role').value,
+        status_aktif: document.getElementById('au-aktif').checked,
+        nama_lengkap: document.getElementById('au-nama').value.trim(),
+        email: document.getElementById('au-email').value.trim(),
+        password: document.getElementById('au-password')?.value || '',
+        nik: document.getElementById('au-nik').value.trim(),
+        no_kk: document.getElementById('au-kk').value.trim(),
+        no_telepon: document.getElementById('au-telp').value.trim(),
+        pekerjaan: document.getElementById('au-kerja').value.trim(),
+        dusun: document.getElementById('au-dusun').value.trim(),
+        rt: document.getElementById('au-rt').value.trim(),
+        rw: document.getElementById('au-rw').value.trim(),
+        alamat: document.getElementById('au-alamat').value.trim()
+      };
+
+      const res = isEdit
+        ? await db.adminUpdateAccount(userId, payload)
+        : await db.adminCreateAccount(payload);
+
+      if (res.success) {
+        App.closeModal();
+        App.showToast(isEdit ? 'Data akun berhasil diperbarui.' : 'Akun baru berhasil dibuat.', 'success');
+        await this.switchTab('pengguna');
+      } else {
+        App.showToast(res.message || 'Gagal menyimpan data akun.', 'error');
+      }
+    });
+  },
+
+  async openUserPasswordModal(userId) {
+    const data = this._cachedUsersData || await db.getUsersAndPenduduk();
+    const u = data.users.find(x => x.id === userId);
+    if (!u) return;
+    const sess = db.getSession();
+    const isSupa = SupabaseManager.isConfigured();
+    const isSelf = sess?.user?.id === u.id;
+    const canDirectChange = !isSupa || isSelf;
+
+    App.openModal(`Ubah Kata Sandi — ${u.nama_lengkap}`, `
+      <form id="form-adm-user-pass" class="space-y-4 text-xs motion-activity">
+        <div class="p-3.5 rounded-2xl bg-[#EFF6FF]/70 border border-blue-100 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <p class="font-bold text-[#0B2559]">${PdfQrHelper.escapeHtml(u.nama_lengkap)}</p>
+            <p class="text-[11px] text-slate-600">${PdfQrHelper.escapeHtml(u.email)}</p>
+          </div>
+          <span class="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase ${u.role === 'admin' ? 'bg-[#0B2559] text-[#FEB52B]' : 'bg-white text-[#1C5DDC] border border-blue-200'}">${u.role}</span>
+        </div>
+
+        ${canDirectChange ? `
+          <div>
+            <label class="block font-bold text-[#0B2559] mb-1">Kata Sandi Baru *</label>
+            <input id="aup-pass-new" type="password" required minlength="6" placeholder="Minimal 6 karakter" class="w-full px-3.5 py-2 border border-slate-300 rounded-xl bg-white">
+          </div>
+          <div>
+            <label class="block font-bold text-[#0B2559] mb-1">Konfirmasi Kata Sandi Baru *</label>
+            <input id="aup-pass-conf" type="password" required minlength="6" placeholder="Ulangi kata sandi baru" class="w-full px-3.5 py-2 border border-slate-300 rounded-xl bg-white">
+          </div>
+          <div class="flex justify-end gap-2 pt-2">
+            <button type="button" onclick="App.closeModal()" class="px-4 py-2 border border-slate-300 text-slate-600 font-bold rounded-xl">Batal</button>
+            <button type="submit" class="px-5 py-2 bg-[#0B2559] hover:bg-[#1C5DDC] text-white font-extrabold rounded-xl">Simpan Kata Sandi</button>
+          </div>
+        ` : `
+          <div class="p-3.5 rounded-xl bg-[#FEF3C7] border border-amber-300 text-amber-950 space-y-2">
+            <p class="font-bold">Mode Supabase Auth Aktif</p>
+            <p class="leading-relaxed">Pada arsitektur Supabase frontend, Admin dapat langsung mengirimkan <strong>Link Reset Kata Sandi Resmi</strong> ke email pengguna (<code>${PdfQrHelper.escapeHtml(u.email)}</code>) agar pengguna tersebut membuat sandi baru, atau mengubah sandinya langsung lewat Dashboard Supabase Authentication.</p>
+          </div>
+          <div class="flex justify-end gap-2 pt-2">
+            <button type="button" onclick="App.closeModal()" class="px-4 py-2 border border-slate-300 text-slate-600 font-bold rounded-xl">Tutup</button>
+            <button type="button" id="btn-adm-send-reset-email" class="px-5 py-2 bg-[#0B2559] hover:bg-[#1C5DDC] text-white font-extrabold rounded-xl inline-flex items-center gap-1.5">
+              <i data-lucide="mail" class="w-3.5 h-3.5 text-[#FEB52B]"></i> Kirim Email Reset Sandi
+            </button>
+          </div>
+        `}
+      </form>
+    `);
+
+    document.getElementById('form-adm-user-pass')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const newP = document.getElementById('aup-pass-new')?.value || '';
+      const confP = document.getElementById('aup-pass-conf')?.value || '';
+      if (newP !== confP) {
+        App.showToast('Konfirmasi kata sandi tidak cocok.', 'error');
+        return;
+      }
+      const res = await db.adminUpdatePassword(userId, newP);
+      if (res.success) {
+        App.closeModal();
+        App.showToast(res.message, 'success');
+      } else {
+        App.showToast(res.message, 'error', 5500);
+      }
+    });
+
+    document.getElementById('btn-adm-send-reset-email')?.addEventListener('click', async () => {
+      const res = await db.requestPasswordReset({ email: u.email });
+      if (res.success) {
+        App.closeModal();
+        App.showToast(res.message, 'success', 5500);
+      } else {
+        App.showToast(res.message, 'error');
+      }
+    });
+  },
+
+  async confirmDeleteUser(userId) {
+    const data = this._cachedUsersData || await db.getUsersAndPenduduk();
+    const u = data.users.find(x => x.id === userId);
+    if (!u) return;
+
+    App.openModal('Konfirmasi Hapus Akun', `
+      <div class="space-y-4 text-xs motion-activity">
+        <div class="p-4 rounded-2xl bg-red-50 border border-red-200 text-red-900 space-y-1.5">
+          <p class="font-extrabold text-sm text-[#DC2626]">Hapus Akun ${PdfQrHelper.escapeHtml(u.role.toUpperCase())}: ${PdfQrHelper.escapeHtml(u.nama_lengkap)}?</p>
+          <p>Email: <strong>${PdfQrHelper.escapeHtml(u.email)}</strong></p>
+          <p class="text-[11px] text-red-800">Tindakan ini akan menghapus data akun dan profil penduduk terkait secara permanen dari portal.</p>
+        </div>
+        <div class="flex justify-end gap-2">
+          <button type="button" onclick="App.closeModal()" class="px-4 py-2 border border-slate-300 text-slate-600 font-bold rounded-xl">Batal</button>
+          <button type="button" id="btn-confirm-del-user" class="px-5 py-2 bg-[#DC2626] hover:bg-red-700 text-white font-extrabold rounded-xl">Ya, Hapus Akun</button>
+        </div>
+      </div>
+    `);
+
+    document.getElementById('btn-confirm-del-user')?.addEventListener('click', async () => {
+      const res = await db.adminDeleteAccount(userId);
+      if (res.success) {
+        App.closeModal();
+        App.showToast(res.message, 'success', 5000);
+        await this.switchTab('pengguna');
+      } else {
+        App.showToast(res.message, 'error', 5000);
+      }
+    });
   },
 
   async renderKonten(container) {
@@ -1521,6 +1849,16 @@ const Admin = {
             <button type="button" onclick="Admin.testSupabase()" class="px-4 py-2 bg-slate-100 font-bold rounded-xl">Uji Koneksi</button>
           </div>
         </form>
+        <form id="form-admin-own-pass" class="gov-card p-6 space-y-4 text-xs">
+          <h2 class="font-bold text-sm text-[#0B2559]">Keamanan &amp; Ubah Kata Sandi Akun Saya</h2>
+          <p class="text-[#64748B]">Perbarui kata sandi akun Petugas / Admin yang sedang aktif digunakan.</p>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div><label class="font-bold block mb-1">Kata Sandi Saat Ini *</label><input id="adm-own-old-pass" type="password" required placeholder="Sandi saat ini" class="w-full px-3 py-2 border rounded-xl"></div>
+            <div><label class="font-bold block mb-1">Kata Sandi Baru *</label><input id="adm-own-new-pass" type="password" required minlength="6" placeholder="Min. 6 karakter" class="w-full px-3 py-2 border rounded-xl"></div>
+            <div><label class="font-bold block mb-1">Ulangi Sandi Baru *</label><input id="adm-own-conf-pass" type="password" required minlength="6" placeholder="Ulangi sandi baru" class="w-full px-3 py-2 border rounded-xl"></div>
+          </div>
+          <button type="submit" class="px-5 py-2 bg-[#0B2559] hover:bg-[#1C5DDC] text-white font-bold rounded-xl">Perbarui Kata Sandi Saya</button>
+        </form>
         <div class="gov-card p-6 space-y-3 text-xs">
           <h2 class="font-bold text-sm text-[#1E3A8A]">Pemeliharaan Data Portal</h2>
           <button onclick="if(confirm('Kembalikan data portal ke pengaturan awal?')){ db.resetToSampleData(); App.showToast('Data berhasil dikembalikan.', 'info'); Admin.switchTab('dashboard'); }" class="px-4 py-2 bg-red-50 text-[#DC2626] font-bold rounded-xl border border-red-200">Kembalikan Data Awal</button>
@@ -1533,6 +1871,24 @@ const Admin = {
       SupabaseManager.saveConfig(document.getElementById('cfg-url').value, document.getElementById('cfg-key').value);
       App.showToast("Konfigurasi Supabase disimpan.", "success");
       this.switchTab('pengaturan');
+    });
+
+    document.getElementById('form-admin-own-pass')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const oldP = document.getElementById('adm-own-old-pass')?.value || '';
+      const newP = document.getElementById('adm-own-new-pass')?.value || '';
+      const confP = document.getElementById('adm-own-conf-pass')?.value || '';
+      if (newP !== confP) {
+        App.showToast('Konfirmasi kata sandi baru tidak cocok.', 'error');
+        return;
+      }
+      const res = await db.changeOwnPassword(oldP, newP);
+      if (res.success) {
+        App.showToast(res.message, 'success');
+        document.getElementById('form-admin-own-pass')?.reset();
+      } else {
+        App.showToast(res.message, 'error');
+      }
     });
   },
 

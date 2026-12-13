@@ -91,6 +91,10 @@ const db = {
       if (error) return { success: false, message: error.message };
 
       const { data: userRow } = await client.from('users').select('*').eq('id', data.user.id).single();
+      if (userRow?.status_aktif === false) {
+        await client.auth.signOut();
+        return { success: false, message: "Akun Anda dinonaktifkan oleh Administrator Desa." };
+      }
       const role = userRow?.role || 'warga';
       if (expectedRole && role !== expectedRole) {
         await client.auth.signOut();
@@ -126,6 +130,9 @@ const db = {
 
     if (!matchedUser || !expectedPass || password !== expectedPass) {
       return { success: false, message: "Email atau kata sandi tidak sesuai." };
+    }
+    if (matchedUser.status_aktif === false) {
+      return { success: false, message: "Akun Anda dinonaktifkan oleh Administrator Desa." };
     }
     if (expectedRole && matchedUser.role !== expectedRole) {
       return { success: false, message: `Akun ini memiliki hak akses ${matchedUser.role}, bukan ${expectedRole}.` };
@@ -268,6 +275,116 @@ const db = {
       return store.penduduk[idx];
     }
     return null;
+  },
+
+  async requestPasswordReset({ email, verifyId = "", newPassword = "" }) {
+    const cleanEmail = (email || "").trim().toLowerCase();
+    if (!cleanEmail) return { success: false, message: "Alamat email wajib diisi." };
+
+    const client = SupabaseManager.getClient();
+    if (client && SupabaseManager.isConfigured()) {
+      const redirectTo = window.location?.origin ? `${window.location.origin}${window.location.pathname || "/"}` : undefined;
+      const { error } = await client.auth.resetPasswordForEmail(
+        cleanEmail,
+        redirectTo ? { redirectTo } : undefined
+      );
+      if (error) return { success: false, message: error.message };
+      return {
+        success: true,
+        mode: "supabase",
+        message: "Link atur ulang kata sandi telah dikirim ke email Anda. Silakan cek kotak masuk atau folder spam."
+      };
+    }
+
+    // Mode Database Lokal
+    const store = this.getStore();
+    const uIdx = store.users.findIndex(u => u.email.toLowerCase() === cleanEmail);
+    if (uIdx === -1) {
+      return { success: false, message: "Email atau data verifikasi tidak cocok." };
+    }
+    const user = store.users[uIdx];
+    if (user.role === "admin") {
+      return {
+        success: false,
+        message: "Pemulihan sandi Admin di mode lokal harus melalui Admin Desa lain, Pengaturan Sistem, atau Environment Variables Vercel."
+      };
+    }
+    const pend = store.penduduk.find(p => p.user_id === user.id);
+    const verifyDigits = String(verifyId || "").replace(/\D/g, "");
+    const pendTelpDigits = String(pend?.no_telepon || "").replace(/\D/g, "");
+    const isMatched = Boolean(
+      pend &&
+      verifyDigits &&
+      (verifyDigits === String(pend.nik || "") ||
+        (pendTelpDigits && verifyDigits === pendTelpDigits) ||
+        (pendTelpDigits.startsWith("0") && verifyDigits === `62${pendTelpDigits.slice(1)}`))
+    );
+    if (!isMatched) {
+      return { success: false, message: "NIK atau Nomor HP/WA tidak cocok dengan akun email tersebut." };
+    }
+    if (!newPassword || newPassword.length < 6) {
+      return { success: false, message: "Kata sandi baru minimal 6 karakter." };
+    }
+
+    store.users[uIdx].password = newPassword;
+    if (window.SAPA_DESA_CONFIG?.LOCAL_CREDENTIALS) {
+      window.SAPA_DESA_CONFIG.LOCAL_CREDENTIALS[cleanEmail] = newPassword;
+    }
+    this.saveStore(store);
+    return {
+      success: true,
+      mode: "local",
+      message: "Kata sandi berhasil diperbarui. Silakan masuk dengan kata sandi baru Anda."
+    };
+  },
+
+  async completeSupabasePasswordRecovery(newPassword) {
+    if (!newPassword || newPassword.length < 6) {
+      return { success: false, message: "Kata sandi baru minimal 6 karakter." };
+    }
+    const client = SupabaseManager.getClient();
+    if (!client || !SupabaseManager.isConfigured()) {
+      return { success: false, message: "Koneksi Supabase belum dikonfigurasi." };
+    }
+    const { error } = await client.auth.updateUser({ password: newPassword });
+    if (error) return { success: false, message: error.message };
+    return { success: true, message: "Kata sandi baru berhasil disimpan. Silakan masuk dengan sandi baru." };
+  },
+
+  async changeOwnPassword(currentPassword, newPassword) {
+    if (!newPassword || newPassword.length < 6) {
+      return { success: false, message: "Kata sandi baru minimal 6 karakter." };
+    }
+    const sess = this.getSession();
+    if (!sess?.isLoggedIn || !sess.user?.email) {
+      return { success: false, message: "Sesi login tidak valid." };
+    }
+    const cleanEmail = sess.user.email.trim().toLowerCase();
+    const client = SupabaseManager.getClient();
+    if (client && SupabaseManager.isConfigured()) {
+      if (currentPassword) {
+        const { error: checkErr } = await client.auth.signInWithPassword({ email: cleanEmail, password: currentPassword });
+        if (checkErr) return { success: false, message: "Kata sandi saat ini tidak sesuai." };
+      }
+      const { error } = await client.auth.updateUser({ password: newPassword });
+      if (error) return { success: false, message: error.message };
+      return { success: true, message: "Kata sandi akun berhasil diperbarui." };
+    }
+
+    const store = this.getStore();
+    const uIdx = store.users.findIndex(u => u.id === sess.user.id || u.email.toLowerCase() === cleanEmail);
+    if (uIdx === -1) return { success: false, message: "Data akun tidak ditemukan." };
+    const localCreds = window.SAPA_DESA_CONFIG?.LOCAL_CREDENTIALS || {};
+    const expectedOld = store.users[uIdx].password || localCreds[cleanEmail];
+    if (!expectedOld || currentPassword !== expectedOld) {
+      return { success: false, message: "Kata sandi saat ini tidak sesuai." };
+    }
+    store.users[uIdx].password = newPassword;
+    if (window.SAPA_DESA_CONFIG?.LOCAL_CREDENTIALS) {
+      window.SAPA_DESA_CONFIG.LOCAL_CREDENTIALS[cleanEmail] = newPassword;
+    }
+    this.saveStore(store);
+    return { success: true, message: "Kata sandi akun berhasil diperbarui." };
   },
 
   // ==========================================
@@ -1228,10 +1345,348 @@ const db = {
   },
 
   async getUsersAndPenduduk() {
+    const client = SupabaseManager.getClient();
+    if (client && SupabaseManager.isConfigured()) {
+      try {
+        const [{ data: uData, error: uErr }, { data: pData, error: pErr }] = await Promise.all([
+          client.from('users').select('*').order('created_at', { ascending: false }),
+          client.from('penduduk').select('*').order('nama_lengkap', { ascending: true })
+        ]);
+        if (!uErr && !pErr && Array.isArray(uData)) {
+          return { users: uData, penduduk: pData || [] };
+        }
+      } catch (e) {}
+    }
     const store = this.getStore();
     return {
       users: store.users,
       penduduk: store.penduduk
     };
+  },
+
+  async adminCreateAccount(payload) {
+    const cleanEmail = (payload.email || "").trim().toLowerCase();
+    const role = payload.role === "admin" ? "admin" : "warga";
+    const nama = (payload.nama_lengkap || "").trim();
+    const password = payload.password || "";
+    if (!nama || !cleanEmail) return { success: false, message: "Nama lengkap dan email wajib diisi." };
+    if (!password || password.length < 6) return { success: false, message: "Kata sandi minimal 6 karakter." };
+
+    if (role === "warga") {
+      if (!/^\d{16}$/.test((payload.nik || "").trim())) {
+        return { success: false, message: "NIK warga harus terdiri dari 16 digit angka." };
+      }
+      if (!/^\d{16}$/.test((payload.no_kk || "").trim())) {
+        return { success: false, message: "Nomor KK warga harus terdiri dari 16 digit angka." };
+      }
+    }
+
+    const client = SupabaseManager.getClient();
+    const cfg = SupabaseManager.getConfig();
+    if (client && SupabaseManager.isConfigured() && window.supabase) {
+      try {
+        const tempClient = window.supabase.createClient(cfg.url, cfg.anonKey, {
+          auth: { persistSession: false, autoRefreshToken: false }
+        });
+        const { data, error } = await tempClient.auth.signUp({ email: cleanEmail, password });
+        if (error) return { success: false, message: error.message };
+        if (data?.user) {
+          const { error: uErr } = await client.from('users').upsert([{
+            id: data.user.id,
+            email: cleanEmail,
+            nama_lengkap: nama,
+            role,
+            status_aktif: payload.status_aktif !== false
+          }]);
+          if (uErr) return { success: false, message: uErr.message };
+
+          let pendRow = null;
+          if (role === "warga") {
+            const { data: pData, error: pErr } = await client.from('penduduk').insert([{
+              user_id: data.user.id,
+              nik: payload.nik.trim(),
+              no_kk: payload.no_kk.trim(),
+              nama_lengkap: nama,
+              tempat_lahir: payload.tempat_lahir || "-",
+              tanggal_lahir: payload.tanggal_lahir || "1995-01-01",
+              jenis_kelamin: payload.jenis_kelamin || "Laki-laki",
+              pekerjaan: payload.pekerjaan || "-",
+              alamat: payload.alamat || "Desa Tembarak, Kec. Kertosono",
+              rt: payload.rt || "001",
+              rw: payload.rw || "001",
+              dusun: payload.dusun || "Tembarak Induk",
+              no_telepon: payload.no_telepon || ""
+            }]).select().single();
+            if (pErr) return { success: false, message: pErr.message };
+            pendRow = pData;
+          }
+          return { success: true, user: { id: data.user.id, email: cleanEmail, nama_lengkap: nama, role }, penduduk: pendRow };
+        }
+      } catch (err) {
+        return { success: false, message: err.message || "Gagal membuat akun di Supabase." };
+      }
+    }
+
+    const store = this.getStore();
+    if (store.users.some(u => u.email.toLowerCase() === cleanEmail)) {
+      return { success: false, message: "Email sudah terdaftar pada sistem." };
+    }
+    if (role === "warga" && store.penduduk.some(p => p.nik === payload.nik.trim())) {
+      return { success: false, message: "NIK sudah terdaftar pada penduduk lain." };
+    }
+
+    const userId = this.generateId(role === "admin" ? "user-admin" : "user-warga");
+    const newUser = {
+      id: userId,
+      email: cleanEmail,
+      password,
+      nama_lengkap: nama,
+      role,
+      status_aktif: payload.status_aktif !== false
+    };
+    store.users.unshift(newUser);
+    if (window.SAPA_DESA_CONFIG?.LOCAL_CREDENTIALS) {
+      window.SAPA_DESA_CONFIG.LOCAL_CREDENTIALS[cleanEmail] = password;
+    }
+
+    let newPenduduk = null;
+    if (role === "warga") {
+      newPenduduk = {
+        id: this.generateId("pend"),
+        user_id: userId,
+        nik: payload.nik.trim(),
+        no_kk: payload.no_kk.trim(),
+        nama_lengkap: nama,
+        tempat_lahir: payload.tempat_lahir || "-",
+        tanggal_lahir: payload.tanggal_lahir || "1995-01-01",
+        jenis_kelamin: payload.jenis_kelamin || "Laki-laki",
+        agama: "Islam",
+        status_perkawinan: "Belum Kawin",
+        pekerjaan: payload.pekerjaan || "-",
+        pendidikan: "SMA/SMK",
+        alamat: payload.alamat || "Desa Tembarak, Kec. Kertosono",
+        rt: payload.rt || "001",
+        rw: payload.rw || "001",
+        dusun: payload.dusun || "Tembarak Induk",
+        no_telepon: payload.no_telepon || ""
+      };
+      store.penduduk.unshift(newPenduduk);
+    }
+
+    this.saveStore(store);
+    return { success: true, user: newUser, penduduk: newPenduduk };
+  },
+
+  async adminUpdateAccount(userId, payload) {
+    const cleanEmail = (payload.email || "").trim().toLowerCase();
+    const nama = (payload.nama_lengkap || "").trim();
+    const role = payload.role === "admin" ? "admin" : "warga";
+    const statusAktif = payload.status_aktif !== false;
+    if (!nama || !cleanEmail) return { success: false, message: "Nama dan email wajib diisi." };
+
+    const nikVal = (payload.nik || "").trim();
+    const kkVal = (payload.no_kk || "").trim();
+    if (nikVal && !/^\d{16}$/.test(nikVal)) return { success: false, message: "NIK harus terdiri dari 16 digit angka." };
+    if (kkVal && !/^\d{16}$/.test(kkVal)) return { success: false, message: "Nomor KK harus terdiri dari 16 digit angka." };
+
+    const sess = this.getSession();
+    const client = SupabaseManager.getClient();
+    if (client && SupabaseManager.isConfigured()) {
+      const { data: uUpdated, error: uErr } = await client
+        .from('users')
+        .update({ email: cleanEmail, nama_lengkap: nama, role, status_aktif: statusAktif, updated_at: new Date().toISOString() })
+        .eq('id', userId)
+        .select()
+        .single();
+      if (uErr) return { success: false, message: uErr.message };
+
+      const { data: existingPend } = await client.from('penduduk').select('*').eq('user_id', userId).maybeSingle();
+      if (existingPend) {
+        const pendUpdates = {
+          nama_lengkap: nama,
+          ...(nikVal ? { nik: nikVal } : {}),
+          ...(kkVal ? { no_kk: kkVal } : {}),
+          ...(payload.no_telepon !== undefined ? { no_telepon: payload.no_telepon } : {}),
+          ...(payload.pekerjaan !== undefined ? { pekerjaan: payload.pekerjaan } : {}),
+          ...(payload.dusun !== undefined ? { dusun: payload.dusun } : {}),
+          ...(payload.alamat !== undefined ? { alamat: payload.alamat } : {}),
+          ...(payload.rt !== undefined ? { rt: payload.rt } : {}),
+          ...(payload.rw !== undefined ? { rw: payload.rw } : {}),
+          ...(payload.tempat_lahir !== undefined ? { tempat_lahir: payload.tempat_lahir } : {}),
+          ...(payload.tanggal_lahir ? { tanggal_lahir: payload.tanggal_lahir } : {}),
+          ...(payload.jenis_kelamin ? { jenis_kelamin: payload.jenis_kelamin } : {}),
+          updated_at: new Date().toISOString()
+        };
+        await client.from('penduduk').update(pendUpdates).eq('id', existingPend.id);
+      } else if (role === "warga" && nikVal && kkVal) {
+        await client.from('penduduk').insert([{
+          user_id: userId,
+          nik: nikVal,
+          no_kk: kkVal,
+          nama_lengkap: nama,
+          tempat_lahir: payload.tempat_lahir || "-",
+          tanggal_lahir: payload.tanggal_lahir || "1995-01-01",
+          jenis_kelamin: payload.jenis_kelamin || "Laki-laki",
+          pekerjaan: payload.pekerjaan || "-",
+          alamat: payload.alamat || "Desa Tembarak, Kec. Kertosono",
+          rt: payload.rt || "001",
+          rw: payload.rw || "001",
+          dusun: payload.dusun || "Tembarak Induk",
+          no_telepon: payload.no_telepon || ""
+        }]);
+      }
+
+      if (sess?.user?.id === userId) {
+        sess.user = { ...sess.user, email: cleanEmail, nama_lengkap: nama, role };
+        this.setSession(sess);
+      }
+      return { success: true, user: uUpdated };
+    }
+
+    const store = this.getStore();
+    const uIdx = store.users.findIndex(u => u.id === userId);
+    if (uIdx === -1) return { success: false, message: "Akun tidak ditemukan." };
+    if (store.users.some(u => u.id !== userId && u.email.toLowerCase() === cleanEmail)) {
+      return { success: false, message: "Email sudah dipakai akun lain." };
+    }
+    const pIdx = store.penduduk.findIndex(p => p.user_id === userId);
+    if (nikVal && store.penduduk.some(p => p.user_id !== userId && p.nik === nikVal)) {
+      return { success: false, message: "NIK sudah terdaftar pada penduduk lain." };
+    }
+
+    const prevEmail = store.users[uIdx].email.toLowerCase();
+    store.users[uIdx] = {
+      ...store.users[uIdx],
+      email: cleanEmail,
+      nama_lengkap: nama,
+      role,
+      status_aktif: statusAktif
+    };
+    if (window.SAPA_DESA_CONFIG?.LOCAL_CREDENTIALS && prevEmail !== cleanEmail && window.SAPA_DESA_CONFIG.LOCAL_CREDENTIALS[prevEmail]) {
+      window.SAPA_DESA_CONFIG.LOCAL_CREDENTIALS[cleanEmail] = window.SAPA_DESA_CONFIG.LOCAL_CREDENTIALS[prevEmail];
+      delete window.SAPA_DESA_CONFIG.LOCAL_CREDENTIALS[prevEmail];
+    }
+
+    if (pIdx !== -1) {
+      store.penduduk[pIdx] = {
+        ...store.penduduk[pIdx],
+        nama_lengkap: nama,
+        ...(nikVal ? { nik: nikVal } : {}),
+        ...(kkVal ? { no_kk: kkVal } : {}),
+        ...(payload.no_telepon !== undefined ? { no_telepon: payload.no_telepon } : {}),
+        ...(payload.pekerjaan !== undefined ? { pekerjaan: payload.pekerjaan } : {}),
+        ...(payload.dusun !== undefined ? { dusun: payload.dusun } : {}),
+        ...(payload.alamat !== undefined ? { alamat: payload.alamat } : {}),
+        ...(payload.rt !== undefined ? { rt: payload.rt } : {}),
+        ...(payload.rw !== undefined ? { rw: payload.rw } : {}),
+        ...(payload.tempat_lahir !== undefined ? { tempat_lahir: payload.tempat_lahir } : {}),
+        ...(payload.tanggal_lahir ? { tanggal_lahir: payload.tanggal_lahir } : {}),
+        ...(payload.jenis_kelamin ? { jenis_kelamin: payload.jenis_kelamin } : {})
+      };
+    } else if (role === "warga" && nikVal && kkVal) {
+      store.penduduk.unshift({
+        id: this.generateId("pend"),
+        user_id: userId,
+        nik: nikVal,
+        no_kk: kkVal,
+        nama_lengkap: nama,
+        tempat_lahir: payload.tempat_lahir || "-",
+        tanggal_lahir: payload.tanggal_lahir || "1995-01-01",
+        jenis_kelamin: payload.jenis_kelamin || "Laki-laki",
+        agama: "Islam",
+        status_perkawinan: "Belum Kawin",
+        pekerjaan: payload.pekerjaan || "-",
+        pendidikan: "SMA/SMK",
+        alamat: payload.alamat || "Desa Tembarak, Kec. Kertosono",
+        rt: payload.rt || "001",
+        rw: payload.rw || "001",
+        dusun: payload.dusun || "Tembarak Induk",
+        no_telepon: payload.no_telepon || ""
+      });
+    }
+
+    this.saveStore(store);
+    if (sess?.user?.id === userId) {
+      sess.user = { ...sess.user, email: cleanEmail, nama_lengkap: nama, role };
+      if (pIdx !== -1) sess.penduduk = store.penduduk[pIdx];
+      this.setSession(sess);
+    }
+    return { success: true, user: store.users[uIdx] };
+  },
+
+  async adminUpdatePassword(userId, newPassword) {
+    if (!newPassword || newPassword.length < 6) {
+      return { success: false, message: "Kata sandi baru minimal 6 karakter." };
+    }
+    const sess = this.getSession();
+    const client = SupabaseManager.getClient();
+    if (client && SupabaseManager.isConfigured()) {
+      if (sess?.user?.id === userId) {
+        const { error } = await client.auth.updateUser({ password: newPassword });
+        if (error) return { success: false, message: error.message };
+        return { success: true, message: "Kata sandi akun Anda berhasil diperbarui di Supabase Auth." };
+      }
+      const { data: targetUser } = await client.from('users').select('email').eq('id', userId).maybeSingle();
+      return {
+        success: false,
+        needsEmailReset: true,
+        email: targetUser?.email || "",
+        message: "Di mode Supabase, sandi akun pengguna lain tidak dapat ditimpa langsung dari browser tanpa Service Role backend. Gunakan tombol Kirim Email Reset Sandi di bawah atau ubah lewat Dashboard Supabase Authentication."
+      };
+    }
+
+    const store = this.getStore();
+    const uIdx = store.users.findIndex(u => u.id === userId);
+    if (uIdx === -1) return { success: false, message: "Akun tidak ditemukan." };
+    const targetEmail = store.users[uIdx].email.toLowerCase();
+    store.users[uIdx].password = newPassword;
+    if (window.SAPA_DESA_CONFIG?.LOCAL_CREDENTIALS) {
+      window.SAPA_DESA_CONFIG.LOCAL_CREDENTIALS[targetEmail] = newPassword;
+    }
+    this.saveStore(store);
+    return { success: true, message: `Kata sandi untuk ${store.users[uIdx].email} berhasil diubah.` };
+  },
+
+  async adminDeleteAccount(userId) {
+    const sess = this.getSession();
+    if (sess?.user?.id === userId) {
+      return { success: false, message: "Akun Admin yang sedang Anda pakai login tidak dapat dihapus sendiri." };
+    }
+    const client = SupabaseManager.getClient();
+    if (client && SupabaseManager.isConfigured()) {
+      const { error: pErr } = await client.from('penduduk').delete().eq('user_id', userId);
+      if (pErr) return { success: false, message: pErr.message };
+      const { error: uErr } = await client.from('users').delete().eq('id', userId);
+      if (uErr) return { success: false, message: uErr.message };
+      return {
+        success: true,
+        message: "Data profil & kependudukan akun dihapus dari database Supabase. (Opsional: hapus juga kredensial email-nya di Authentication -> Users Supabase.)"
+      };
+    }
+
+    const store = this.getStore();
+    const uIdx = store.users.findIndex(u => u.id === userId);
+    if (uIdx === -1) return { success: false, message: "Akun tidak ditemukan." };
+    const removedEmail = store.users[uIdx].email.toLowerCase();
+    const linkedPendIds = store.penduduk.filter(p => p.user_id === userId).map(p => p.id);
+    const linkedPgjIds = store.pengajuan_surat.filter(ps => linkedPendIds.includes(ps.penduduk_id)).map(ps => ps.id);
+    const linkedStIds = store.surat_terbit.filter(st => linkedPgjIds.includes(st.pengajuan_id)).map(st => st.id);
+
+    store.users.splice(uIdx, 1);
+    store.penduduk = store.penduduk.filter(p => p.user_id !== userId);
+    store.pengajuan_surat = store.pengajuan_surat.filter(ps => !linkedPgjIds.includes(ps.id));
+    store.dokumen_pengajuan = store.dokumen_pengajuan.filter(d => !linkedPgjIds.includes(d.pengajuan_id));
+    store.riwayat_status = store.riwayat_status.filter(r => !linkedPgjIds.includes(r.pengajuan_id));
+    store.surat_terbit = store.surat_terbit.filter(st => !linkedPgjIds.includes(st.pengajuan_id));
+    store.kode_pengambilan = store.kode_pengambilan.filter(k => !linkedStIds.includes(k.surat_terbit_id));
+    if (Array.isArray(store.notif_wa)) {
+      store.notif_wa = store.notif_wa.filter(n => !linkedPgjIds.includes(n.pengajuan_id));
+    }
+    if (window.SAPA_DESA_CONFIG?.LOCAL_CREDENTIALS?.[removedEmail]) {
+      delete window.SAPA_DESA_CONFIG.LOCAL_CREDENTIALS[removedEmail];
+    }
+
+    this.saveStore(store);
+    return { success: true, message: "Akun beserta seluruh data terkait berhasil dihapus." };
   }
 };

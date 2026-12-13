@@ -47,6 +47,16 @@ const App = {
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') this.closeDashboardSidebars();
     });
+
+    const supaClient = SupabaseManager.getClient();
+    if (supaClient?.auth?.onAuthStateChange) {
+      supaClient.auth.onAuthStateChange((event) => {
+        if (event === 'PASSWORD_RECOVERY') {
+          this.openAuthPage('warga', 'reset');
+          this.showToast('Silakan masukkan kata sandi baru Anda.', 'info');
+        }
+      });
+    }
   },
 
   initLenis() {
@@ -1026,6 +1036,12 @@ const App = {
 
   handleRouteFromHash() {
     const raw = (window.location.hash || '').replace(/^#\/?/, '').trim();
+    const search = window.location?.search || '';
+    if (raw.includes('type=recovery') || raw.includes('access_token=') || search.includes('type=recovery')) {
+      this.navigateTo('auth', { updateHash: false });
+      this.switchAuthTab('reset');
+      return;
+    }
     if (!raw) {
       this.navigateTo('beranda', { updateHash: false });
       return;
@@ -1140,13 +1156,36 @@ const App = {
 
   openAuthPage(actor = 'warga', mode = 'login') {
     this.navigateTo('auth');
-    this.switchAuthTab(mode === 'register' ? 'register' : 'login');
+    const validModes = ['login', 'register', 'forgot', 'reset'];
+    this.switchAuthTab(validModes.includes(mode) ? mode : 'login');
   },
 
   switchAuthTab(tab = 'login') {
-    const isReg = tab === 'register' || tab === 'warga-register';
-    document.getElementById('form-login-unified')?.classList.toggle('hidden', isReg);
-    document.getElementById('form-register-warga')?.classList.toggle('hidden', !isReg);
+    const normalized = tab === 'warga-register' ? 'register' : tab;
+    document.getElementById('form-login-unified')?.classList.toggle('hidden', normalized !== 'login');
+    document.getElementById('form-register-warga')?.classList.toggle('hidden', normalized !== 'register');
+    document.getElementById('form-forgot-password')?.classList.toggle('hidden', normalized !== 'forgot');
+    document.getElementById('form-reset-password')?.classList.toggle('hidden', normalized !== 'reset');
+
+    if (normalized === 'forgot') {
+      const isSupa = SupabaseManager.isConfigured();
+      const localBox = document.getElementById('forgot-local-verify-box');
+      const descEl = document.getElementById('forgot-desc-text');
+      const labelEl = document.getElementById('forgot-submit-label');
+      localBox?.classList.toggle('hidden', isSupa);
+      ['forgot-verify-id', 'forgot-new-password', 'forgot-confirm-password'].forEach(id => {
+        const inp = document.getElementById(id);
+        if (inp) inp.required = !isSupa;
+      });
+      if (descEl) {
+        descEl.textContent = isSupa
+          ? 'Masukkan email akun terdaftar Anda. Kami akan mengirimkan tautan atur ulang kata sandi ke email tersebut.'
+          : 'Masukkan email, verifikasi NIK (16 digit) atau Nomor WA terdaftar, lalu buat kata sandi baru Anda.';
+      }
+      if (labelEl) {
+        labelEl.textContent = isSupa ? 'Kirim Link Reset ke Email' : 'Verifikasi & Simpan Sandi Baru';
+      }
+    }
     this.refreshIcons();
   },
 
@@ -1188,6 +1227,46 @@ const App = {
         this.enterDashboard();
       } else {
         this.showToast(res.message, "error");
+      }
+    });
+
+    document.getElementById('form-forgot-password')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const email = document.getElementById('forgot-email')?.value.trim() || '';
+      const verifyId = document.getElementById('forgot-verify-id')?.value.trim() || '';
+      const newPassword = document.getElementById('forgot-new-password')?.value || '';
+      const confirmPassword = document.getElementById('forgot-confirm-password')?.value || '';
+
+      if (!SupabaseManager.isConfigured() && newPassword !== confirmPassword) {
+        this.showToast('Konfirmasi kata sandi baru tidak cocok.', 'error');
+        return;
+      }
+
+      const res = await db.requestPasswordReset({ email, verifyId, newPassword });
+      if (res.success) {
+        this.showToast(res.message, 'success', 5500);
+        document.getElementById('form-forgot-password')?.reset();
+        this.switchAuthTab('login');
+      } else {
+        this.showToast(res.message, 'error', 5000);
+      }
+    });
+
+    document.getElementById('form-reset-password')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const newPass = document.getElementById('reset-new-password')?.value || '';
+      const confPass = document.getElementById('reset-confirm-password')?.value || '';
+      if (newPass !== confPass) {
+        this.showToast('Konfirmasi kata sandi tidak cocok.', 'error');
+        return;
+      }
+      const res = await db.completeSupabasePasswordRecovery(newPass);
+      if (res.success) {
+        this.showToast(res.message, 'success', 5000);
+        document.getElementById('form-reset-password')?.reset();
+        this.switchAuthTab('login');
+      } else {
+        this.showToast(res.message, 'error');
       }
     });
   },
